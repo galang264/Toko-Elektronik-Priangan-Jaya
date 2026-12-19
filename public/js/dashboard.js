@@ -137,6 +137,56 @@ async function api(path, options = {}) {
   return data;
 }
 
+
+async function apiUpload(path, formData, method = 'POST') {
+    const response = await fetch(`/api${path}`, {
+        method,
+        headers: {
+            Authorization: `Bearer ${token}`
+        },
+        body: formData
+    });
+
+    if (response.status === 401) {
+        localStorage.removeItem('token');
+        localStorage.removeItem('user');
+        window.location.replace('/login.html');
+        throw new Error('Sesi berakhir. Silakan masuk kembali.');
+    }
+
+    const data = await response.json().catch(() => ({}));
+
+    if (!response.ok) {
+        throw new Error(data.message || 'Upload produk gagal.');
+    }
+
+    return data;
+}
+
+
+async function loadWarrantyImage(garansiId) {
+  const response = await fetch(`/api/garansi/${garansiId}/bukti`, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+  });
+
+  if (response.status === 401) {
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    window.location.replace('/login.html');
+    throw new Error('Sesi berakhir. Silakan masuk kembali.');
+  }
+
+  if (!response.ok) {
+    throw new Error('Foto bukti kerusakan gagal dimuat.');
+  }
+
+  const blob = await response.blob();
+
+  return URL.createObjectURL(blob);
+}
+
 function toast(message, type = 'success') {
   const region = $('#toastRegion');
   const item = document.createElement('div');
@@ -255,6 +305,7 @@ async function showView(view) {
       produk: renderProduk,
       supplier: renderSupplier,
       pengadaan: renderPengadaan,
+      karyawan: renderKaryawan,
       kasir: renderKasir,
       riwayat: renderRiwayat,
       garansi: renderGaransi,
@@ -282,58 +333,6 @@ async function renderDashboard() {
   const lowStock = productCache.filter((item) => Number(item.stok || 0) <= 5);
   const outOfStock = productCache.filter((item) => Number(item.stok || 0) === 0).length;
 
-  const actions = [];
-  actions.push(`
-    <button class="quick-action" data-go="produk">
-      <span class="quick-action-icon">${icon('box')}</span>
-      <span><strong>Kelola produk</strong><small>Tambah dan perbarui katalog</small></span>
-    </button>
-  `);
-
-  if (currentUser.role === 'owner') {
-    actions.push(`
-      <button class="quick-action" data-go="supplier">
-        <span class="quick-action-icon">${icon('users')}</span>
-        <span><strong>Data supplier</strong><small>Atur pemasok toko</small></span>
-      </button>
-    `);
-    actions.push(`
-      <button class="quick-action" data-go="pengadaan">
-        <span class="quick-action-icon">${icon('truck')}</span>
-        <span><strong>Buat pengadaan</strong><small>Catat barang masuk</small></span>
-      </button>
-    `);
-    actions.push(`
-      <button class="quick-action" data-go="laporan">
-        <span class="quick-action-icon">${icon('chart')}</span>
-        <span><strong>Lihat laporan</strong><small>Ekspor laporan toko</small></span>
-      </button>
-    `);
-  }
-
-  if (currentUser.role === 'karyawan') {
-    actions.push(`
-      <button class="quick-action" data-go="kasir">
-        <span class="quick-action-icon">${icon('shopping-cart')}</span>
-        <span><strong>Buka kasir</strong><small>Buat transaksi penjualan</small></span>
-      </button>
-    `);
-    actions.push(`
-      <button class="quick-action" data-go="garansi">
-        <span class="quick-action-icon">${icon('shield')}</span>
-        <span><strong>Proses garansi</strong><small>Kelola klaim pelanggan</small></span>
-      </button>
-    `);
-  }
-
-  if (currentUser.role === 'pelanggan') {
-    actions.push(`
-      <button class="quick-action" data-go="garansi">
-        <span class="quick-action-icon">${icon('shield')}</span>
-        <span><strong>Layanan garansi</strong><small>Ajukan garansi transaksi</small></span>
-      </button>
-    `);
-  }
 
   const stockRows = productCache
     .slice()
@@ -341,7 +340,8 @@ async function renderDashboard() {
     .slice(0, 6);
 
   pageContent.innerHTML = `
-    ${pageTitle(`Selamat datang, ${safe(currentUser.nama || 'Pengguna')}!`, 'Berikut ringkasan inventaris dan akses cepat untuk aktivitas toko hari ini.')}
+    
+    ${pageTitle(`Selamat datang, ${safe(currentUser.nama || 'Pengguna')}!`, 'Berikut ringkasan inventaris dan kondisi persediaan toko hari ini.')}
     <div class="stats-grid">
       <article class="stat-card">
         <div class="stat-top"><span>Total jenis produk</span><span class="stat-icon blue">${icon('box')}</span></div>
@@ -364,7 +364,7 @@ async function renderDashboard() {
         <span class="stat-note">Produk dengan stok 0 unit</span>
       </article>
     </div>
-    <div class="dashboard-grid">
+    <div class="dashboard-grid" style="grid-template-columns: 1fr;">
       <section class="panel">
         <div class="panel-head">
           <div><h2>Perhatian persediaan</h2><p>Produk dengan jumlah stok terendah</p></div>
@@ -403,14 +403,6 @@ async function renderDashboard() {
           </table>
         </div>
       </section>
-      <section class="panel">
-        <div class="panel-head">
-          <div><h2>Akses cepat</h2><p>Pintasan sesuai hak akses akun</p></div>
-        </div>
-        <div class="panel-body">
-          <div class="quick-actions">${actions.join('')}</div>
-        </div>
-      </section>
     </div>
     <div class="notice" style="margin-top:17px">
       ${window.PJ_CONFIG?.demoMode ? 'Mode pratinjau aktif. Data contoh dan perubahan tersimpan di browser ini saja, bukan di database Supabase.' : 'Ringkasan menggunakan data dari REST API backend.'}
@@ -425,26 +417,23 @@ async function loadProducts() {
 }
 
 async function renderProduk() {
-
     const products = await loadProducts();
 
     const canManage = ['owner', 'karyawan'].includes(currentUser.role);
     const canBuy = currentUser.role === 'pelanggan';
 
-    const orders = canBuy
-        ? await api('/transaksi')
-        : [];
+    const orders = canBuy ? await api('/transaksi') : [];
 
     const action = canManage
         ? `<button class="button button-primary" id="addProductButton">
-            ${icon('plus')} Tambah produk
+              ${icon('plus')} Tambah produk
            </button>`
         : '';
 
     pageContent.innerHTML = `
         ${pageTitle(
-            'Data produk',
-            'Cari produk elektronik dan lakukan pembelian.',
+            'Katalog Produk',
+            'Temukan berbagai produk elektronik pilihan.',
             action
         )}
 
@@ -454,41 +443,28 @@ async function renderProduk() {
                 <input
                     id="productSearch"
                     type="search"
-                    placeholder="Cari nama atau kategori produk..."
+                    placeholder="Cari produk..."
                 >
             </label>
 
             <span class="toolbar-meta" id="productCount">
-                ${number(products.length)} produk terdaftar
+                ${number(products.length)} produk
             </span>
         </div>
 
-        <section class="table-card">
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead>
-                        <tr>
-                            <th>Nama produk</th>
-                            <th>Kategori</th>
-                            <th>Harga jual</th>
-                            <th>Stok</th>
-                            <th>Status</th>
-                            <th>Aksi</th>
-                        </tr>
-                    </thead>
-
-                    <tbody id="productTableBody">
-                        ${productRows(products, canManage, canBuy)}
-                    </tbody>
-                </table>
-            </div>
-        </section>
+        <div id="productCardGrid" style="
+            display:grid;
+            grid-template-columns:repeat(auto-fill,minmax(230px,1fr));
+            gap:22px;
+        ">
+            ${productCards(products, canManage, canBuy)}
+        </div>
 
         ${canBuy ? `
-            <section class="panel" style="margin-top:20px">
+            <section class="panel" style="margin-top:24px">
                 <div class="panel-head">
                     <div>
-                        <h2>Keranjang belanja</h2>
+                        <h2>Keranjang Belanja</h2>
                         <p id="customerCartCount">0 item</p>
                     </div>
                 </div>
@@ -498,15 +474,18 @@ async function renderProduk() {
                 <div class="panel-body">
                     <div class="cart-total">
                         <span>Total belanja</span>
-                        <strong id="customerCartTotal">
-                            ${rupiah(0)}
-                        </strong>
+                        <strong id="customerCartTotal">${rupiah(0)}</strong>
                     </div>
 
+<<<<<<< HEAD
                     <button
                         class="button button-primary"
                         id="customerCheckoutButton"
                         disabled>
+=======
+                    <button class="button button-primary"
+                        id="customerCheckoutButton" disabled>
+>>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
                         Checkout
                     </button>
                 </div>
@@ -515,7 +494,7 @@ async function renderProduk() {
             <section class="panel" style="margin-top:20px">
                 <div class="panel-head">
                     <div>
-                        <h2>Pesanan saya</h2>
+                        <h2>Pesanan Saya</h2>
                         <p>Riwayat pembelian Anda</p>
                     </div>
                 </div>
@@ -529,7 +508,6 @@ async function renderProduk() {
                                 <th>Status</th>
                             </tr>
                         </thead>
-
                         <tbody>
                             ${orders.length
                                 ? orders.map(order => `
@@ -539,13 +517,7 @@ async function renderProduk() {
                                         <td>${statusBadge(order.status)}</td>
                                     </tr>
                                 `).join('')
-                                : `
-                                    <tr>
-                                        <td colspan="3">
-                                            Belum ada pesanan.
-                                        </td>
-                                    </tr>
-                                `
+                                : `<tr><td colspan="3">Belum ada pesanan.</td></tr>`
                             }
                         </tbody>
                     </table>
@@ -554,9 +526,7 @@ async function renderProduk() {
         ` : ''}
     `;
 
-    // Pencarian produk
-    $('#productSearch').addEventListener('input', event => {
-
+    $('#productSearch').addEventListener('input', (event) => {
         const keyword = event.target.value.toLowerCase();
 
         const filtered = productCache.filter(item =>
@@ -565,83 +535,646 @@ async function renderProduk() {
                 .includes(keyword)
         );
 
-        $('#productTableBody').innerHTML =
-            productRows(filtered, canManage, canBuy);
+        $('#productCardGrid').innerHTML =
+            productCards(filtered, canManage, canBuy);
 
+        $('#productCount').textContent =
+            `${number(filtered.length)} produk`;
     });
 
-    // Tombol tambah produk untuk admin/karyawan
-    $('#addProductButton')?.addEventListener(
-        'click',
-        () => productDialog()
-    );
+    $('#addProductButton')?.addEventListener('click', () => productDialog());
 
-    // Fitur keranjang khusus pelanggan
     if (canBuy) {
-
         renderCustomerCart();
 
         $('#customerCheckoutButton').addEventListener(
             'click',
             placeCustomerOrder
         );
-
     }
 }
-function productRows(items, canManage = true, canBuy = false) {
-  if (!items.length) {
-    return `
-      <tr>
-        <td colspan="6" class="table-empty">
-          Tidak ada produk yang cocok.
-        </td>
-      </tr>
-    `;
-  }
 
-  return items
-    .map((item) => {
-      let actions = '';
 
-      if (canManage) {
-        actions = `
-          <button class="mini-button" data-action="edit-product" data-id="${safe(item.ID_produk)}">
-            Ubah
-          </button>
-          <button class="mini-button danger" data-action="delete-product" data-id="${safe(item.ID_produk)}">
-            Hapus
-          </button>
-        `;
-      }
+function getCartQuantity(produkId) {
+    const item = cart.find(
+        x => Number(x.produkId) === Number(produkId)
+    );
 
-      if (canBuy) {
-        actions = `
-          <button class="mini-button" data-action="add-cart" data-id="${safe(item.ID_produk)}" ${Number(item.stok) <= 0 ? 'disabled' : ''}>
-            Tambah ke keranjang
-          </button>
-        `;
-      }
-
-      return `
-        <tr>
-          <td class="product-name">
-            ${safe(item.nama_produk)}
-            <span class="product-sub">
-              ID #${safe(item.ID_produk)}
-            </span>
-          </td>
-          <td>${safe(item.kategori || '—')}</td>
-          <td>${rupiah(item.harga)}</td>
-          <td>${number(item.stok)}</td>
-          <td>
-            ${Number(item.stok) === 0 ? statusBadge('Habis') : statusBadge('Tersedia')}
-          </td>
-          <td>${actions || '—'}</td>
-        </tr>
-      `;
-    })
-    .join('');
+    return item ? Number(item.jumlah) : 0;
 }
+
+function renderProductCartControl(item) {
+    const id = Number(item.ID_produk);
+    const stok = Number(item.stok);
+    const jumlah = getCartQuantity(id);
+
+    if (stok <= 0) {
+        return `
+            <button class="button button-primary" disabled
+                style="opacity:.45;cursor:not-allowed">
+                Stok Habis
+            </button>
+        `;
+    }
+
+    if (jumlah === 0) {
+        return `
+            <button type="button"
+                class="button button-primary"
+                data-action="add-cart"
+                data-id="${id}">
+                Tambah ke Keranjang
+            </button>
+        `;
+    }
+
+    return `
+        <div style="
+            display:flex;
+            align-items:center;
+            justify-content:space-between;
+            width:100%;
+            gap:10px;
+        ">
+            <span style="font-size:12px;color:#64748b;font-weight:600">
+                Jumlah
+            </span>
+
+            <div style="
+                display:flex;
+                align-items:center;
+                gap:14px;
+                border:1px solid #e2e8f0;
+                border-radius:9px;
+                padding:5px 10px;
+            ">
+                <button type="button"
+                    class="mini-button"
+                    data-action="decrease-cart"
+                    data-id="${id}"
+                    style="font-size:18px">
+                    −
+                </button>
+
+                <strong style="min-width:18px;text-align:center">
+                    ${jumlah}
+                </strong>
+
+                <button type="button"
+                    class="mini-button"
+                    data-action="add-cart"
+                    data-id="${id}"
+                    ${jumlah >= stok ? 'disabled' : ''}
+                    style="font-size:18px">
+                    +
+                </button>
+            </div>
+        </div>
+    `;
+}
+
+function syncProductQuantityUI(produkId) {
+    const product = productCache.find(
+        item => Number(item.ID_produk) === Number(produkId)
+    );
+
+    if (!product) return;
+
+    document.querySelectorAll('article[data-id]').forEach(card => {
+        if (Number(card.dataset.id) !== Number(produkId)) return;
+
+        const control = card.querySelector('.product-cart-control');
+
+        if (control) {
+            control.innerHTML = renderProductCartControl(product);
+        }
+    });
+
+    const qtyValue = document.querySelector('#qtyValue');
+
+    if (
+        qtyValue &&
+        Number(document.querySelector('#productDetailModal')?.dataset.id)
+            === Number(produkId)
+    ) {
+        qtyValue.textContent = getCartQuantity(produkId);
+    }
+}
+
+async function changeCartQuantity(produkId, perubahan) {
+    const product = productCache.find(
+        item => Number(item.ID_produk) === Number(produkId)
+    );
+
+    if (!product) return;
+
+    if (
+        pendingTransactionId &&
+        currentUser.role !== 'pelanggan'
+    ) {
+        toast(
+            `Selesaikan pembayaran transaksi #${pendingTransactionId} terlebih dahulu.`,
+            'error'
+        );
+        return;
+    }
+
+    const existing = cart.find(
+        item => Number(item.produkId) === Number(produkId)
+    );
+
+    const jumlahSekarang = existing ? Number(existing.jumlah) : 0;
+    const jumlahBaru = jumlahSekarang + perubahan;
+
+    if (jumlahBaru > Number(product.stok)) {
+        toast(`Stok ${product.nama_produk} tidak mencukupi.`, 'error');
+        return;
+    }
+
+    if (jumlahBaru <= 0) {
+        if (existing) {
+            const index = cart.indexOf(existing);
+            cart.splice(index, 1);
+        }
+    } else if (existing) {
+        existing.jumlah = jumlahBaru;
+    } else {
+        cart.push({
+            produkId: Number(produkId),
+            nama_produk: product.nama_produk,
+            harga: Number(product.harga),
+            jumlah: jumlahBaru
+        });
+    }
+
+    if (currentUser.role === 'pelanggan') {
+        renderCustomerCart();
+    } else {
+        renderCart();
+    }
+
+    syncProductQuantityUI(produkId);
+}
+
+
+
+function productCards(items, canManage = true, canBuy = false) {
+    if (!items.length) {
+        return `
+            <div class="empty-state">
+                <strong>Produk tidak ditemukan</strong>
+                <p>Coba gunakan kata kunci lain.</p>
+            </div>
+        `;
+    }
+
+    const tersedia = items.filter(item => Number(item.stok) > 0);
+    const habis = items.filter(item => Number(item.stok) <= 0);
+
+    const renderCard = (item, soldOut = false) => {
+        return `
+            <article
+                onclick="if (!event.target.closest('button')) openProductDetail(this)"
+                data-id="${safe(item.ID_produk)}"
+                data-name="${safe(item.nama_produk)}"
+                data-category="${safe(item.kategori || 'Elektronik')}"
+                data-description="${safe(item.deskripsi || 'Belum ada deskripsi produk.')}"
+                data-price="${safe(rupiah(item.harga))}"
+                data-stock="${safe(number(item.stok))}"
+                data-image="${safe(item.gambar || '')}"
+                data-soldout="${soldOut}"
+                data-canbuy="${canBuy}"
+                style="
+                    background:white;
+                    border:1px solid #e8eaf0;
+                    border-radius:14px;
+                    overflow:hidden;
+                    box-shadow:0 4px 14px rgba(0,0,0,.05);
+                    display:flex;
+                    flex-direction:column;
+                    width:100%;
+                    min-width:0;
+                    box-sizing:border-box;
+                    cursor:pointer;
+                    transition:transform .2s,box-shadow .2s;
+                "
+                onmouseover="this.style.transform='translateY(-4px)';this.style.boxShadow='0 10px 25px rgba(0,0,0,.10)'"
+                onmouseout="this.style.transform='';this.style.boxShadow='0 4px 14px rgba(0,0,0,.05)'"
+            >
+                <div style="
+                    height:190px;
+                    background:#f6f7fa;
+                    display:flex;
+                    align-items:center;
+                    justify-content:center;
+                    padding:15px;
+                    position:relative;
+                    overflow:hidden;
+                    box-sizing:border-box;
+                ">
+                    ${item.gambar ? `
+                        <img
+                            src="${safe(item.gambar)}"
+                            alt="${safe(item.nama_produk)}"
+                            style="
+                                width:100%;
+                                height:100%;
+                                object-fit:contain;
+                                ${soldOut ? 'filter:grayscale(100%);opacity:.4;' : ''}
+                            "
+                        >
+                    ` : `
+                        <div style="text-align:center;color:#9ca3af">
+                            ${icon('package')}
+                            <p style="font-size:12px">Foto belum tersedia</p>
+                        </div>
+                    `}
+
+                    ${soldOut ? `
+                        <div style="
+                            position:absolute;
+                            inset:0;
+                            background:rgba(15,23,42,.38);
+                            display:flex;
+                            align-items:center;
+                            justify-content:center;
+                        ">
+                            <span style="
+                                background:#dc2626;
+                                color:white;
+                                font-size:17px;
+                                font-weight:800;
+                                letter-spacing:2px;
+                                padding:11px 23px;
+                                border:2px solid white;
+                                border-radius:5px;
+                                transform:rotate(-8deg);
+                            ">SOLD OUT</span>
+                        </div>
+                    ` : ''}
+                </div>
+
+                <div style="
+                    padding:16px;
+                    display:flex;
+                    flex-direction:column;
+                    flex:1;
+                    gap:9px;
+                    box-sizing:border-box;
+                ">
+                    <span style="font-size:12px;color:#64748b">
+                        ${safe(item.kategori || 'Elektronik')}
+                    </span>
+
+                    <strong style="font-size:16px;color:#1e293b">
+                        ${safe(item.nama_produk)}
+                    </strong>
+
+                    <p style="
+                        font-size:12px;
+                        color:#64748b;
+                        line-height:1.6;
+                        height:38px;
+                        margin:0;
+                        overflow:hidden;
+                        display:-webkit-box;
+                        -webkit-line-clamp:2;
+                        -webkit-box-orient:vertical;
+                        text-overflow:ellipsis;
+                    ">${safe(item.deskripsi || 'Belum ada deskripsi produk.')}</p>
+
+                    <strong style="
+                        font-size:19px;
+                        color:${soldOut ? '#94a3b8' : '#1d4ed8'};
+                    ">${rupiah(item.harga)}</strong>
+
+                    <span style="
+                        font-size:12px;
+                        color:${soldOut ? '#dd5d5d' : '#64748b'};
+                        font-weight:${soldOut ? '700' : '400'};
+                    ">
+                        ${soldOut ? 'Stok habis' : `Stok: ${number(item.stok)} unit`}
+                    </span>
+
+                    <div style="
+                        display:flex;
+                        gap:8px;
+                        align-items:center;
+                        margin-top:auto;
+                        padding-top:8px;
+                        flex-wrap:wrap;
+                    ">
+                        ${canManage ? `
+                            <button class="mini-button"
+                                data-action="edit-product"
+                                data-id="${safe(item.ID_produk)}">
+                                Ubah
+                            </button>
+
+                            <button class="mini-button danger"
+                                data-action="delete-product"
+                                data-id="${safe(item.ID_produk)}">
+                                Hapus
+                            </button>
+                        ` : ''}
+
+                        ${canBuy ? `
+                            <div class="product-cart-control" style="width:100%">
+                                ${renderProductCartControl(item)}
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>
+            </article>
+        `;
+    };
+
+    const renderGrid = (data, soldOut = false) => `
+        <div style="
+            display:grid;
+            grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));
+            gap:20px;
+            width:100%;
+            min-width:0;
+        ">
+            ${data.map(item => renderCard(item, soldOut)).join('')}
+        </div>
+    `;
+
+    return `
+        <div style="
+            display:flex;
+            flex-direction:column;
+            gap:28px;
+            width:100%;
+            min-width:0;
+            grid-column:1 / -1;
+        ">
+            ${tersedia.length ? `
+                <section style="width:100%;min-width:0">
+                    <h3 style="
+                        font-size:18px;
+                        color:#1e293b;
+                        margin:0 0 15px;
+                    ">
+                        Produk Tersedia
+                        <span style="font-size:13px;color:#64748b;font-weight:400">
+                            (${tersedia.length})
+                        </span>
+                    </h3>
+                    ${renderGrid(tersedia)}
+                </section>
+            ` : ''}
+
+            ${habis.length ? `
+                <section style="width:100%;min-width:0">
+                    <h3 style="
+                        font-size:18px;
+                        color:#dc2626;
+                        margin:0 0 15px;
+                    ">
+                        Produk Habis
+                        <span style="font-size:13px;color:#64748b;font-weight:400">
+                            (${habis.length})
+                        </span>
+                    </h3>
+                    ${renderGrid(habis, true)}
+                </section>
+            ` : ''}
+        </div>
+    `;
+}
+
+
+function openProductDetail(card) {
+    document.getElementById('productDetailModal')?.remove();
+
+    const id = Number(card.dataset.id);
+    const name = card.dataset.name;
+    const category = card.dataset.category;
+    const description = card.dataset.description;
+    const price = card.dataset.price;
+    const stock = Number(card.dataset.stock);
+    const image = card.dataset.image;
+    const soldOut = card.dataset.soldout === 'true';
+    const canBuy = card.dataset.canbuy === 'true';
+
+    const modal = document.createElement('div');
+    modal.id = 'productDetailModal';
+    modal.dataset.id = id;
+
+    modal.style.cssText = `
+        position:fixed;
+        inset:0;
+        z-index:99999;
+        background:rgba(15,23,42,.65);
+        display:flex;
+        align-items:center;
+        justify-content:center;
+        padding:20px;
+        backdrop-filter:blur(5px);
+    `;
+
+    modal.innerHTML = `
+        <div style="
+            background:white;
+            width:100%;
+            max-width:800px;
+            max-height:90vh;
+            overflow-y:auto;
+            border-radius:20px;
+            position:relative;
+            box-shadow:0 25px 70px rgba(0,0,0,.25);
+        ">
+            <button id="closeProductDetail" style="
+                position:absolute;
+                right:18px;
+                top:18px;
+                z-index:2;
+                width:38px;
+                height:38px;
+                border:none;
+                border-radius:50%;
+                background:white;
+                color:#334155;
+                font-size:23px;
+                cursor:pointer;
+                box-shadow:0 2px 10px rgba(0,0,0,.12);
+            ">&times;</button>
+
+            <div style="
+                display:grid;
+                grid-template-columns:1fr 1fr;
+                gap:26px;
+                padding:32px;
+            ">
+                <div style="
+                    min-height:300px;
+                    background:#f6f7fa;
+                    border-radius:15px;
+                    display:flex;
+                    align-items:center;
+                    justify-content:center;
+                    overflow:hidden;
+                    position:relative;
+                ">
+                    ${image ? `
+                        <img src="${image}" alt="${name}" style="
+                            width:100%;
+                            height:300px;
+                            object-fit:contain;
+                            padding:15px;
+                            box-sizing:border-box;
+                            ${soldOut ? 'filter:grayscale(100%);opacity:.45;' : ''}
+                        ">
+                    ` : `
+                        <div style="color:#94a3b8;text-align:center">
+                            ${icon('package')}
+                            <p>Foto belum tersedia</p>
+                        </div>
+                    `}
+
+                    ${soldOut ? `
+                        <span style="
+                            position:absolute;
+                            background:#dc2626;
+                            color:white;
+                            padding:9px 18px;
+                            font-weight:800;
+                            letter-spacing:2px;
+                            transform:rotate(-8deg);
+                        ">SOLD OUT</span>
+                    ` : ''}
+                </div>
+
+                <div style="
+                    display:flex;
+                    flex-direction:column;
+                    justify-content:center;
+                    gap:14px;
+                ">
+                    <span style="color:#64748b;font-size:13px">
+                        ${category}
+                    </span>
+
+                    <h2 style="
+                        color:#1e293b;
+                        font-size:25px;
+                        line-height:1.4;
+                        margin:0;
+                    ">${name}</h2>
+
+                    <p style="
+                        color:#64748b;
+                        font-size:13px;
+                        line-height:1.8;
+                        margin:0;
+                        white-space:pre-line;
+                    ">${description}</p>
+
+                    <div style="
+                        font-size:26px;
+                        font-weight:800;
+                        color:#1d4ed8;
+                    ">${price}</div>
+
+                    <div style="
+                        font-size:13px;
+                        color:${soldOut ? '#dc2626' : '#64748b'};
+                        font-weight:600;
+                    ">
+                        ${soldOut ? 'Stok sedang habis' : `Stok tersedia: ${stock} unit`}
+                    </div>
+
+                    ${canBuy && !soldOut ? `
+                        <div style="
+                            display:flex;
+                            align-items:center;
+                            justify-content:space-between;
+                            margin-top:5px;
+                        ">
+                            <strong style="font-size:14px;color:#334155">
+                                Jumlah
+                            </strong>
+
+                            <div style="
+                                display:flex;
+                                align-items:center;
+                                gap:15px;
+                                border:1px solid #e2e8f0;
+                                border-radius:9px;
+                                padding:5px 10px;
+                            ">
+                                <button id="qtyMinus" type="button"
+                                    style="
+                                        border:none;
+                                        background:none;
+                                        font-size:21px;
+                                        cursor:pointer;
+                                        color:#334155;
+                                    ">−</button>
+
+                                <strong id="qtyValue" style="
+                                    min-width:20px;
+                                    text-align:center;
+                                ">${getCartQuantity(id)}</strong>
+
+                                <button id="qtyPlus" type="button"
+                                    style="
+                                        border:none;
+                                        background:none;
+                                        font-size:21px;
+                                        cursor:pointer;
+                                        color:#334155;
+                                    ">+</button>
+                            </div>
+                        </div>
+                    ` : ''}
+                </div>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const closeModal = () => modal.remove();
+
+    modal.querySelector('#closeProductDetail').onclick = closeModal;
+
+    modal.addEventListener('click', event => {
+        if (event.target === modal) closeModal();
+    });
+
+    const minus = modal.querySelector('#qtyMinus');
+    const plus = modal.querySelector('#qtyPlus');
+
+    if (minus && plus) {
+        minus.onclick = async () => {
+            await changeCartQuantity(id, -1);
+        };
+
+        plus.onclick = async () => {
+            await changeCartQuantity(id, 1);
+        };
+
+        syncProductQuantityUI(id);
+    }
+
+    const escapeHandler = event => {
+        if (event.key === 'Escape') {
+            closeModal();
+            document.removeEventListener('keydown', escapeHandler);
+        }
+    };
+
+    document.addEventListener('keydown', escapeHandler);
+}
+
+
+function canBuyProductButton(card) {
+    return Boolean(card.querySelector('[data-action="add-cart"]'));
+}
+
 
 function renderCustomerCart() {
 
@@ -730,16 +1263,22 @@ function placeCustomerOrder() {
             </div>
 
             <div class="field">
+<<<<<<< HEAD
                 <label for="nama_penerima">Nama penerima</label>
                 <input
                     id="nama_penerima"
                     name="nama_penerima"
                     required
                     minlength="3"
+=======
+                <label>Nama penerima</label>
+                <input name="nama_penerima" required minlength="3"
+>>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
                     placeholder="Nama lengkap penerima">
             </div>
 
             <div class="field">
+<<<<<<< HEAD
                 <label for="no_hp">Nomor HP</label>
                 <input
                     id="no_hp"
@@ -768,6 +1307,23 @@ function placeCustomerOrder() {
                     id="metode_pembayaran"
                     name="metode_pembayaran"
                     required>
+=======
+                <label>Nomor HP</label>
+                <input name="no_hp" type="tel" required minlength="8"
+                    maxlength="20" placeholder="081234567890">
+            </div>
+
+            <div class="field">
+                <label>Alamat lengkap</label>
+                <textarea name="alamat_pengiriman" required
+                    minlength="10" rows="3"
+                    placeholder="Jalan, nomor rumah, kecamatan, kota"></textarea>
+            </div>
+
+            <div class="field">
+                <label>Metode pembayaran</label>
+                <select name="metode_pembayaran" required>
+>>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
                     <option value="BCA">BCA</option>
                     <option value="BRI">BRI</option>
                     <option value="DANA">DANA</option>
@@ -784,6 +1340,11 @@ function placeCustomerOrder() {
         `,
 
         onSubmit: async (data) => {
+<<<<<<< HEAD
+=======
+            const metode = data.metode_pembayaran;
+
+>>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
             const order = await api('/transaksi', {
                 method: 'POST',
                 body: {
@@ -791,11 +1352,18 @@ function placeCustomerOrder() {
                         produkId: item.produkId,
                         jumlah: item.jumlah
                     })),
+<<<<<<< HEAD
 
                     nama_penerima: data.nama_penerima.trim(),
                     no_hp: data.no_hp.trim(),
                     alamat_pengiriman: data.alamat_pengiriman.trim(),
                     metode_pembayaran: data.metode_pembayaran
+=======
+                    nama_penerima: data.nama_penerima.trim(),
+                    no_hp: data.no_hp.trim(),
+                    alamat_pengiriman: data.alamat_pengiriman.trim(),
+                    metode_pembayaran: metode
+>>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
                 }
             });
 
@@ -808,6 +1376,7 @@ function placeCustomerOrder() {
             cart = [];
 
             toast(
+<<<<<<< HEAD
                 `Pesanan #${orderId} berhasil dibuat. Status pembayaran: pending.`
             );
 
@@ -870,6 +1439,233 @@ function productDialog(item = null) {
       await showView('produk');
     },
   });
+=======
+                `Pesanan #${orderId} berhasil dibuat. Status: pending.`
+            );
+
+            await showView('produk');
+
+            // Tampilkan QRIS simulasi setelah dialog checkout ditutup.
+            if (metode === 'QRIS') {
+                window.setTimeout(() => {
+                    openDialog({
+                        title: 'Pembayaran QRIS',
+                        eyebrow: 'QRIS SIMULASI',
+                        submitText: 'Tutup',
+                        fields: `
+                            <div style="text-align:center;padding:10px">
+                                <p>Pesanan #${safe(orderId)}</p>
+
+                                <h2 style="margin:12px 0">
+                                    ${rupiah(total)}
+                                </h2>
+
+                                <div style="
+                                    width:210px;
+                                    height:210px;
+                                    margin:16px auto;
+                                    padding:12px;
+                                    background:white;
+                                    border:1px solid #ddd;
+                                    border-radius:10px;
+                                    display:grid;
+                                    grid-template-columns:repeat(11,1fr);
+                                    gap:3px;
+                                ">
+                                    ${Array.from({length:121}, (_, i) => {
+                                        const x = i % 11;
+                                        const y = Math.floor(i / 11);
+
+                                        const finder =
+                                            (x < 3 && y < 3) ||
+                                            (x > 7 && y < 3) ||
+                                            (x < 3 && y > 7);
+
+                                        const dark = finder ||
+                                            ((x * 7 + y * 11 + x * y) % 5 < 2);
+
+                                        return `
+                                            <span style="
+                                                background:${dark ? '#111' : '#fff'};
+                                                border-radius:1px;
+                                            "></span>
+                                        `;
+                                    }).join('')}
+                                </div>
+
+                                <strong style="color:#d97706">
+                                    QRIS DEMO / SIMULASI
+                                </strong>
+
+                                <p style="font-size:13px;color:#999;margin-top:10px">
+                                    Gambar ini bukan kode QR pembayaran aktif
+                                    dan tidak dapat dipindai untuk membayar.
+                                </p>
+
+                                <p style="font-size:13px;margin-top:12px">
+                                    Status pesanan:
+                                    <strong>MENUNGGU PEMBAYARAN</strong>
+                                </p>
+
+                                <p style="font-size:12px;color:#999">
+                                    Pembayaran akan dikonfirmasi oleh karyawan.
+                                </p>
+                            </div>
+                        `,
+                        onSubmit: async () => {}
+                    });
+                }, 300);
+            }
+        }
+    });
+}
+
+
+function productDialog(item = null) {
+    const editing = Boolean(item);
+
+    openDialog({
+        title: editing ? 'Ubah produk' : 'Tambah produk baru',
+        eyebrow: 'DATA INVENTARIS',
+        submitText: editing ? 'Simpan perubahan' : 'Tambah produk',
+
+        fields: `
+            <div class="field">
+                <label>Nama produk</label>
+                <input name="nama_produk"
+                    value="${safe(item?.nama_produk || '')}"
+                    required maxlength="120"
+                    placeholder="Nama produk">
+            </div>
+
+            <div class="form-grid">
+                <div class="field">
+                    <label>Kategori</label>
+                    <input name="kategori"
+                        value="${safe(item?.kategori || '')}"
+                        placeholder="Kategori produk">
+                </div>
+
+                <div class="field">
+                    <label>Harga jual (Rp)</label>
+                    <input name="harga" type="number"
+                        min="0" step="1"
+                        value="${safe(item?.harga ?? '')}" required>
+                </div>
+            </div>
+
+            <div class="field">
+                <label>Jumlah stok</label>
+                <input name="stok" type="number"
+                    min="0" step="1"
+                    value="${safe(item?.stok ?? 0)}" required>
+            </div>
+
+            <div class="field">
+                <label>Deskripsi produk</label>
+                <textarea name="deskripsi" rows="3"
+                    placeholder="Jelaskan spesifikasi dan informasi produk...">${safe(item?.deskripsi || '')}</textarea>
+            </div>
+
+            <div class="field">
+                <label>Foto produk</label>
+                <input type="file" name="gambar"
+                    id="productImageInput"
+                    accept="image/jpeg,image/png,image/webp">
+
+                <small>Format JPG, PNG, WEBP. Maksimal 5 MB.</small>
+
+                <div style="margin-top:12px">
+                    <img id="productImagePreview"
+                        src="${safe(item?.gambar || '')}"
+                        style="
+                            width:140px;
+                            height:120px;
+                            object-fit:contain;
+                            border-radius:10px;
+                            border:1px solid #ddd;
+                            ${item?.gambar ? '' : 'display:none;'}
+                        ">
+                </div>
+            </div>
+        `,
+
+        onSubmit: async (data) => {
+            const body = {
+                nama_produk: data.nama_produk.trim(),
+                kategori: data.kategori.trim(),
+                harga: Number(data.harga),
+                stok: Number(data.stok),
+                deskripsi: data.deskripsi.trim()
+            };
+
+            if (
+                !body.nama_produk ||
+                !Number.isFinite(body.harga) ||
+                body.harga < 0 ||
+                !Number.isInteger(body.stok) ||
+                body.stok < 0
+            ) {
+                throw new Error('Periksa kembali data produk.');
+            }
+
+            const formData = new FormData();
+
+            Object.entries(body).forEach(([key, value]) => {
+                formData.append(key, value);
+            });
+
+            const file = $('#productImageInput')?.files?.[0];
+
+            if (file) {
+                if (file.size > 5 * 1024 * 1024) {
+                    throw new Error('Ukuran gambar maksimal 5 MB.');
+                }
+
+                formData.append('gambar', file);
+            }
+
+            await apiUpload(
+                editing ? `/produk/${item.ID_produk}` : '/produk',
+                formData,
+                editing ? 'PUT' : 'POST'
+            );
+
+            toast(
+                editing
+                    ? 'Produk berhasil diperbarui.'
+                    : 'Produk berhasil ditambahkan.'
+            );
+
+            await showView('produk');
+        }
+    });
+
+    // Preview gambar sebelum disimpan
+    $('#productImageInput')?.addEventListener('change', (event) => {
+        const file = event.target.files[0];
+        const preview = $('#productImagePreview');
+
+        if (!file) return;
+
+        if (file.size > 5 * 1024 * 1024) {
+            event.target.value = '';
+            preview.style.display = 'none';
+            toast('Ukuran gambar maksimal 5 MB.', 'error');
+            return;
+        }
+
+        if (!file.type.startsWith('image/')) {
+            event.target.value = '';
+            preview.style.display = 'none';
+            toast('File harus berupa gambar.', 'error');
+            return;
+        }
+
+        preview.src = URL.createObjectURL(file);
+        preview.style.display = 'block';
+    });
+>>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
 }
 
 async function renderSupplier() {
@@ -946,6 +1742,183 @@ async function renderSupplier() {
     })
   );
 }
+
+
+
+async function renderKaryawan() {
+    // Ambil data khusus karyawan dari backend
+    const users = await api('/users?role=karyawan');
+
+    const karyawanCache = Array.isArray(users) ? users : [];
+
+    pageContent.innerHTML = `
+        ${pageTitle(
+            'Manajemen Karyawan',
+            'Buat dan kelola akun karyawan toko.',
+            `
+                <button class="button button-primary" id="addKaryawanButton">
+                    ${icon('plus')} Tambah Karyawan
+                </button>
+            `
+        )}
+
+        <div class="toolbar">
+            <div class="notice">
+                Menu manajemen karyawan hanya dapat diakses oleh Owner.
+            </div>
+
+            <span class="toolbar-meta">
+                ${number(karyawanCache.length)} karyawan
+            </span>
+        </div>
+
+        <section class="table-card">
+            <div class="table-wrap">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Nama Karyawan</th>
+                            <th>Email</th>
+                            <th>Username</th>
+                            <th>ID Pengguna</th>
+                            <th>Tanggal Bergabung</th>
+                        </tr>
+                    </thead>
+
+                    <tbody>
+                        ${
+                            karyawanCache.length
+                                ? karyawanCache.map(user => `
+                                    <tr>
+                                        <td class="product-name">
+                                            ${safe(user.nama)}
+                                        </td>
+
+                                        <td>
+                                            ${safe(user.email)}
+                                        </td>
+
+                                        <td>
+                                            ${safe(user.username)}
+                                        </td>
+
+                                        <td>
+                                            #${safe(user.ID_user)}
+                                        </td>
+
+                                        <td>
+                                            ${
+                                                user.createdAt
+                                                    ? new Date(user.createdAt).toLocaleDateString('id-ID', {
+                                                        day: '2-digit',
+                                                        month: 'long',
+                                                        year: 'numeric'
+                                                    })
+                                                    : '—'
+                                            }
+                                        </td>
+                                    </tr>
+                                `).join('')
+                                : `
+                                    <tr>
+                                        <td colspan="5" class="table-empty">
+                                            Belum ada akun karyawan.
+                                            Tambahkan karyawan pertama untuk memulai.
+                                        </td>
+                                    </tr>
+                                `
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="table-footer">
+                <span>Daftar karyawan toko</span>
+                <span>${number(karyawanCache.length)} item</span>
+            </div>
+        </section>
+    `;
+
+    // TOMBOL TAMBAH KARYAWAN
+    $('#addKaryawanButton').addEventListener('click', () => {
+        openDialog({
+            title: 'Tambah Karyawan',
+            eyebrow: 'AKUN KARYAWAN',
+
+            fields: `
+                <div class="field">
+                    <label for="nama">Nama lengkap</label>
+                    <input
+                        id="nama"
+                        name="nama"
+                        type="text"
+                        required
+                        minlength="3"
+                        placeholder="Masukkan nama lengkap"
+                    >
+                </div>
+
+                <div class="field">
+                    <label for="email">Email</label>
+                    <input
+                        id="email"
+                        name="email"
+                        type="email"
+                        required
+                        placeholder="nama@email.com"
+                    >
+                </div>
+
+                <div class="field">
+                    <label for="username">Username</label>
+                    <input
+                        id="username"
+                        name="username"
+                        type="text"
+                        required
+                        minlength="4"
+                        maxlength="20"
+                        pattern="[a-zA-Z0-9_]{4,20}"
+                        placeholder="Username untuk login"
+                    >
+                    <small>
+                        4-20 karakter, huruf, angka, atau underscore.
+                    </small>
+                </div>
+
+                <div class="field">
+                    <label for="password">Password</label>
+                    <input
+                        id="password"
+                        name="password"
+                        type="password"
+                        required
+                        minlength="6"
+                        placeholder="Minimal 6 karakter"
+                    >
+                </div>
+            `,
+
+            onSubmit: async (data) => {
+                await api('/users', {
+                    method: 'POST',
+                    body: {
+                        nama: data.nama.trim(),
+                        email: data.email.trim(),
+                        username: data.username.trim(),
+                        password: data.password,
+                        role: 'karyawan'
+                    }
+                });
+
+                toast('Akun karyawan berhasil dibuat.');
+
+                await showView('karyawan');
+            }
+        });
+    });
+}
+
 
 function purchaseItemRow(index) {
   const item = purchaseItems[index] || { produkId: '', jumlah: 1, harga_satuan: 0 };
@@ -1144,42 +2117,129 @@ async function renderPengadaan() {
 }
 
 function renderCart() {
-  const container = $('#cartLines');
-  if (!container) return;
+    const container = $('#cartLines');
+    if (!container) return;
 
-  container.innerHTML = cart.length
-    ? cart
-        .map(
-          (item) => `
-            <div class="cart-line">
-              <div><strong>${safe(item.nama_produk)}</strong><small>${number(item.jumlah)} × ${rupiah(item.harga)}</small></div>
-              <b>${rupiah(item.jumlah * item.harga)}</b>
+    container.innerHTML = cart.length
+        ? cart.map(item => {
+            const produk = productCache.find(
+                p => Number(p.ID_produk) === Number(item.produkId)
+            );
+
+            const stok = Number(produk?.stok || 0);
+            const jumlah = Number(item.jumlah);
+            const subtotal = jumlah * Number(item.harga);
+
+            return `
+                <div class="cart-line" style="
+                    display:flex;
+                    flex-direction:column;
+                    gap:10px;
+                    padding:12px 0;
+                    border-bottom:1px solid #e2e8f0;
+                ">
+                    <div style="
+                        display:flex;
+                        justify-content:space-between;
+                        align-items:flex-start;
+                        gap:12px;
+                    ">
+                        <div>
+                            <strong>${safe(item.nama_produk)}</strong>
+                            <small style="display:block;color:#94a3b8">
+                                ${rupiah(item.harga)} / unit
+                            </small>
+                        </div>
+
+                        <strong>${rupiah(subtotal)}</strong>
+                    </div>
+
+                    <div style="
+                        display:flex;
+                        align-items:center;
+                        justify-content:space-between;
+                        gap:10px;
+                    ">
+                        <div style="
+                            display:flex;
+                            align-items:center;
+                            gap:12px;
+                            border:1px solid #e2e8f0;
+                            border-radius:8px;
+                            padding:4px 9px;
+                        ">
+                            <button type="button"
+                                class="mini-button"
+                                data-action="decrease-cart"
+                                data-id="${safe(item.produkId)}"
+                                ${pendingTransactionId ? 'disabled' : ''}
+                                style="font-size:17px">
+                                −
+                            </button>
+
+                            <strong style="min-width:20px;text-align:center">
+                                ${jumlah}
+                            </strong>
+
+                            <button type="button"
+                                class="mini-button"
+                                data-action="add-cart"
+                                data-id="${safe(item.produkId)}"
+                                ${pendingTransactionId || jumlah >= stok ? 'disabled' : ''}
+                                style="font-size:17px">
+                                +
+                            </button>
+                        </div>
+
+                        <button type="button"
+                            class="mini-button danger"
+                            data-action="remove-cart"
+                            data-id="${safe(item.produkId)}"
+                            ${pendingTransactionId ? 'disabled' : ''}>
+                            Hapus
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('')
+        : `
+            <div class="cart-empty">
+                ${icon('shopping-cart')}
+                <p>Keranjang masih kosong.</p>
+                Pilih produk untuk memulai transaksi.
             </div>
-          `
-        )
-        .join('')
-    : `<div class="cart-empty">${icon('shopping-cart')}<p>Keranjang masih kosong.</p>Pilih produk untuk memulai transaksi.</div>`;
+        `;
 
-  const cartTotal = cart.reduce((sum, item) => sum + item.jumlah * item.harga, 0);
-  const total = pendingTransactionId ? pendingTransactionTotal : cartTotal;
+    const cartTotal = cart.reduce(
+        (sum, item) => sum + Number(item.jumlah) * Number(item.harga),
+        0
+    );
 
-  $('#cartTotal').textContent = rupiah(total);
-  $('#cartItemCount').textContent = pendingTransactionId
-    ? `Menunggu pembayaran #${pendingTransactionId}`
-    : `${number(cart.reduce((sum, item) => sum + item.jumlah, 0))} item`;
+    const total = pendingTransactionId
+        ? pendingTransactionTotal
+        : cartTotal;
 
-  const paymentInput = $('#jumlah_bayar');
-  if (paymentInput && !paymentInput.dataset.userEdited) {
-    paymentInput.value = total;
-  }
+    $('#cartTotal').textContent = rupiah(total);
 
-  const submit = $('#checkoutButton');
-  if (submit) {
-    submit.disabled = !cart.length && !pendingTransactionId;
-    submit.innerHTML = pendingTransactionId
-      ? `Lanjutkan pembayaran #${safe(pendingTransactionId)} ${icon('arrow')}`
-      : `Proses pembayaran ${icon('arrow')}`;
-  }
+    $('#cartItemCount').textContent = pendingTransactionId
+        ? `Menunggu pembayaran #${pendingTransactionId}`
+        : `${number(cart.reduce((sum, item) => sum + Number(item.jumlah), 0))} item`;
+
+    const paymentInput = $('#jumlah_bayar');
+
+    if (paymentInput && !paymentInput.dataset.userEdited) {
+        paymentInput.value = total;
+    }
+
+    const submit = $('#checkoutButton');
+
+    if (submit) {
+        submit.disabled = !cart.length && !pendingTransactionId;
+
+        submit.innerHTML = pendingTransactionId
+            ? `Lanjutkan pembayaran #${safe(pendingTransactionId)} ${icon('arrow')}`
+            : `Proses pembayaran ${icon('arrow')}`;
+    }
 }
 
 async function renderKasir() {
@@ -1676,95 +2736,169 @@ function transactionRows(items) {
     .join('');
 }
 
+
 async function renderRiwayat() {
-  if (window.PJ_CONFIG?.demoMode !== true) {
+  try {
+    const rows = await api('/transaksi');
+
+    transactionCache = Array.isArray(rows) ? rows : [];
+
+    const paid = transactionCache.filter(
+      (item) => item.status === 'lunas'
+    );
+
+    const pending = transactionCache.filter(
+      (item) => item.status === 'pending'
+    );
+
+    const revenue = paid.reduce(
+      (sum, item) => sum + Number(item.total_harga || 0),
+      0
+    );
+
     pageContent.innerHTML = `
-      ${pageTitle('Riwayat transaksi', 'Pantau transaksi penjualan dan status pembayarannya.')}
+      ${pageTitle(
+        'Riwayat transaksi',
+        'Pantau transaksi penjualan, jumlah item, dan status pembayarannya.'
+      )}
+
+      <div class="stats-grid">
+        <article class="stat-card">
+          <div class="stat-top">
+            <span>Total transaksi</span>
+            <span class="stat-icon blue">${icon('receipt')}</span>
+          </div>
+          <strong class="stat-value">${number(transactionCache.length)}</strong>
+          <span class="stat-note">Seluruh transaksi tercatat</span>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-top">
+            <span>Transaksi lunas</span>
+            <span class="stat-icon green">${icon('wallet')}</span>
+          </div>
+          <strong class="stat-value">${number(paid.length)}</strong>
+          <span class="stat-note">Pembayaran berhasil</span>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-top">
+            <span>Menunggu pembayaran</span>
+            <span class="stat-icon orange">${icon('calendar')}</span>
+          </div>
+          <strong class="stat-value">${number(pending.length)}</strong>
+          <span class="stat-note">Transaksi belum lunas</span>
+        </article>
+
+        <article class="stat-card">
+          <div class="stat-top">
+            <span>Nilai penjualan lunas</span>
+            <span class="stat-icon green">${icon('chart')}</span>
+          </div>
+          <strong class="stat-value" style="font-size:19px">
+            ${rupiah(revenue)}
+          </strong>
+          <span class="stat-note">Akumulasi transaksi lunas</span>
+        </article>
+      </div>
+
+      <div class="toolbar">
+        <label class="search-box">
+          ${icon('search')}
+          <input
+            id="transactionSearch"
+            type="search"
+            placeholder="Cari ID atau pelanggan..."
+          >
+        </label>
+
+        <select
+          id="transactionStatus"
+          class="filter-select"
+          aria-label="Filter status"
+        >
+          <option value="semua">Semua status</option>
+          <option value="lunas">Lunas</option>
+          <option value="pending">Pending</option>
+          <option value="batal">Batal</option>
+        </select>
+
+        <span class="toolbar-meta" id="transactionCount">
+          ${number(transactionCache.length)} transaksi
+        </span>
+      </div>
+
+      <section class="table-card">
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>ID transaksi / tanggal</th>
+                <th>Pelanggan</th>
+                <th>Item</th>
+                <th>Total</th>
+                <th>Status</th>
+                <th>Metode bayar</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+
+            <tbody id="transactionTableBody">
+              ${transactionRows(transactionCache)}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-footer">
+          <span>Daftar transaksi dari database</span>
+          <span>${number(transactionCache.length)} transaksi</span>
+        </div>
+      </section>
+    `;
+
+    const applyFilter = () => {
+      const query = $('#transactionSearch').value.trim().toLowerCase();
+      const status = $('#transactionStatus').value;
+
+      const filtered = transactionCache.filter((item) => {
+        const matchQuery =
+          `${item.ID_transaksi} ${item.pelangganId || 'umum'}`
+            .toLowerCase()
+            .includes(query);
+
+        return matchQuery &&
+          (status === 'semua' || item.status === status);
+      });
+
+      $('#transactionTableBody').innerHTML =
+        transactionRows(filtered);
+
+      $('#transactionCount').textContent =
+        `${number(filtered.length)} transaksi`;
+    };
+
+    $('#transactionSearch').addEventListener('input', applyFilter);
+    $('#transactionStatus').addEventListener('change', applyFilter);
+
+  } catch (error) {
+    console.error('Gagal memuat riwayat transaksi:', error);
+
+    pageContent.innerHTML = `
+      ${pageTitle(
+        'Riwayat transaksi',
+        'Pantau transaksi penjualan dan status pembayarannya.'
+      )}
+
       <div class="panel">
         <div class="panel-body">
-          ${emptyState('Endpoint riwayat belum tersedia', 'Backend perlu menyediakan GET /api/transaksi untuk menampilkan daftar transaksi. Tampilan ini sudah aktif pada mode pratinjau frontend.')}
+          ${emptyState(
+            'Gagal memuat transaksi',
+            safe(error.message || 'Terjadi kesalahan saat mengambil data transaksi.')
+          )}
         </div>
       </div>
     `;
-    return;
   }
-
-  const rows = await api('/transaksi');
-  transactionCache = Array.isArray(rows) ? rows : [];
-  const paid = transactionCache.filter((item) => item.status === 'lunas');
-  const revenue = paid.reduce((sum, item) => sum + Number(item.total_harga || 0), 0);
-
-  pageContent.innerHTML = `
-    ${pageTitle('Riwayat transaksi', 'Pantau transaksi penjualan, jumlah item, dan status pembayarannya.')}
-    <div class="stats-grid">
-      <article class="stat-card">
-        <div class="stat-top"><span>Total transaksi</span><span class="stat-icon blue">${icon('receipt')}</span></div>
-        <strong class="stat-value">${number(transactionCache.length)}</strong>
-        <span class="stat-note">Seluruh transaksi demo</span>
-      </article>
-      <article class="stat-card">
-        <div class="stat-top"><span>Transaksi lunas</span><span class="stat-icon green">${icon('wallet')}</span></div>
-        <strong class="stat-value">${number(paid.length)}</strong>
-        <span class="stat-note">Pembayaran berhasil</span>
-      </article>
-      <article class="stat-card">
-        <div class="stat-top"><span>Menunggu pembayaran</span><span class="stat-icon orange">${icon('calendar')}</span></div>
-        <strong class="stat-value">${number(transactionCache.filter((item) => item.status === 'pending').length)}</strong>
-        <span class="stat-note">Transaksi belum lunas</span>
-      </article>
-      <article class="stat-card">
-        <div class="stat-top"><span>Nilai penjualan lunas</span><span class="stat-icon green">${icon('chart')}</span></div>
-        <strong class="stat-value" style="font-size:19px">${rupiah(revenue)}</strong>
-        <span class="stat-note">Akumulasi transaksi berstatus lunas</span>
-      </article>
-    </div>
-    <div class="toolbar">
-      <label class="search-box">${icon('search')}<input id="transactionSearch" type="search" placeholder="Cari ID atau pelanggan..."></label>
-      <select id="transactionStatus" class="filter-select" aria-label="Filter status">
-        <option value="semua">Semua status</option>
-        <option value="lunas">Lunas</option>
-        <option value="pending">Pending</option>
-        <option value="batal">Batal</option>
-      </select>
-      <span class="toolbar-meta" id="transactionCount">${number(transactionCache.length)} transaksi</span>
-    </div>
-    <section class="table-card">
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>ID transaksi / tanggal</th>
-              <th>Pelanggan</th>
-              <th>Item</th>
-              <th>Total</th>
-              <th>Status</th>
-              <th>Metode bayar</th>
-              <th>Aksi</th>
-            </tr>
-          </thead>
-          <tbody id="transactionTableBody">${transactionRows(transactionCache)}</tbody>
-        </table>
-      </div>
-      <div class="table-footer">
-        <span>Daftar transaksi demo yang tersimpan di browser</span>
-        <span>${number(transactionCache.length)} transaksi</span>
-      </div>
-    </section>
-  `;
-
-  const applyFilter = () => {
-    const query = $('#transactionSearch').value.trim().toLowerCase();
-    const status = $('#transactionStatus').value;
-    const filtered = transactionCache.filter((item) => {
-      const matchQuery = `${item.ID_transaksi} ${item.pelangganId || 'umum'}`.toLowerCase().includes(query);
-      return matchQuery && (status === 'semua' || item.status === status);
-    });
-    $('#transactionTableBody').innerHTML = transactionRows(filtered);
-    $('#transactionCount').textContent = `${number(filtered.length)} transaksi`;
-  };
-
-  $('#transactionSearch').addEventListener('input', applyFilter);
-  $('#transactionStatus').addEventListener('change', applyFilter);
 }
 
 function showReceipt(note, trx, payment, id, total, amount) {
@@ -1828,109 +2962,392 @@ function showReceipt(note, trx, payment, id, total, amount) {
 
 $('#printReceipt').addEventListener('click', () => window.print());
 
+
+
 async function renderGaransi() {
   const customer = currentUser.role === 'pelanggan';
+  const employee = currentUser.role === 'karyawan';
 
   pageContent.innerHTML = `
-    ${pageTitle('Layanan garansi', customer ? 'Ajukan garansi untuk transaksi yang telah lunas.' : 'Proses klaim garansi pelanggan berdasarkan ID garansi.')}
-    <div class="two-column">
-      ${
-        customer
-          ? `
-            <section class="warranty-card">
-              <span class="stat-icon blue" style="margin-bottom:13px">${icon('shield')}</span>
-              <h3>Ajukan garansi</h3>
-              <p>Masukkan ID transaksi yang sudah lunas dan merupakan milik akun Anda. Masa garansi yang ditetapkan backend adalah 365 hari sejak pengajuan.</p>
-              <form id="warrantyRequest">
-                <div class="field">
-                  <label for="transaksiId">ID transaksi</label>
-                  <input id="transaksiId" name="transaksiId" type="number" min="1" required placeholder="Contoh: 104">
-                </div>
-                <button class="button button-primary" type="submit">Kirim pengajuan</button>
-              </form>
-            </section>
-          `
-          : ''
-      }
-      ${
-        !customer
-          ? `
-            <section class="warranty-card">
-              <span class="stat-icon orange" style="margin-bottom:13px">${icon('shield')}</span>
-              <h3>Proses klaim garansi</h3>
-              <p>Masukkan ID garansi untuk menandai klaim. Backend akan memeriksa masa berlaku garansi sebelum memperbarui status.</p>
-              <form id="warrantyClaim">
-                <div class="field">
-                  <label for="garansiId">ID garansi</label>
-                  <input id="garansiId" name="garansiId" type="number" min="1" required placeholder="Contoh: 12">
-                </div>
-                <button class="button button-primary" type="submit">Proses klaim</button>
-              </form>
-            </section>
-          `
-          : ''
-      }
+    ${pageTitle(
+      'Layanan garansi',
+      customer
+        ? 'Ajukan garansi dengan menyertakan keluhan dan bukti kerusakan.'
+        : 'Periksa dan proses pengajuan garansi pelanggan.'
+    )}
+
+    ${customer ? `
+      <div class="two-column">
+        <section class="warranty-card">
+          <span class="stat-icon blue" style="margin-bottom:13px">${icon('shield')}</span>
+          <h3>Ajukan garansi</h3>
+          <p>Masukkan ID transaksi yang sudah lunas, jelaskan kerusakan produk, dan lampirkan foto sebagai bukti.</p>
+
+          <form id="warrantyRequest">
+            <div class="field">
+              <label for="transaksiId">ID transaksi</label>
+              <input id="transaksiId" name="transaksiId" type="number" min="1" required>
+            </div>
+
+            <div class="field">
+              <label for="keluhan">Keluhan kerusakan</label>
+              <textarea id="keluhan" name="keluhan" rows="4" required placeholder="Jelaskan kerusakan produk..."></textarea>
+            </div>
+
+            <div class="field">
+              <label for="bukti_kerusakan">Foto bukti kerusakan</label>
+              <input id="bukti_kerusakan" name="bukti_kerusakan"
+                type="file" accept="image/jpeg,image/png,image/webp" required>
+              <small>JPG, PNG, WEBP. Maksimal 5 MB.</small>
+            </div>
+
+            <button class="button button-primary" type="submit">Kirim pengajuan</button>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-head">
+            <div>
+              <h2>Ketentuan layanan</h2>
+              <p>Informasi pengajuan garansi</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="quick-actions">
+              <div class="quick-action">
+                <span class="quick-action-icon">${icon('calendar')}</span>
+                <span><strong>Masa garansi 365 hari</strong><small>Dihitung sejak pengajuan garansi</small></span>
+              </div>
+              <div class="quick-action">
+                <span class="quick-action-icon">${icon('receipt')}</span>
+                <span><strong>Transaksi harus lunas</strong><small>Hanya transaksi berstatus lunas</small></span>
+              </div>
+              <div class="quick-action">
+                <span class="quick-action-icon">${icon('shield')}</span>
+                <span><strong>Satu garansi per transaksi</strong><small>Satu pengajuan untuk setiap transaksi</small></span>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    ` : ''}
+
+    ${employee ? `
       <section class="panel">
         <div class="panel-head">
-          <div><h2>Ketentuan layanan</h2><p>Informasi berdasarkan aturan backend saat ini</p></div>
-        </div>
-        <div class="panel-body">
-          <div class="quick-actions">
-            <div class="quick-action">
-              <span class="quick-action-icon">${icon('calendar')}</span>
-              <span><strong>Masa garansi 365 hari</strong><small>Dihitung sejak pengajuan garansi oleh pelanggan</small></span>
-            </div>
-            <div class="quick-action">
-              <span class="quick-action-icon">${icon('receipt')}</span>
-              <span><strong>Transaksi harus lunas</strong><small>Pengajuan hanya berlaku untuk transaksi berstatus lunas</small></span>
-            </div>
-            <div class="quick-action">
-              <span class="quick-action-icon">${icon('shield')}</span>
-              <span><strong>Satu garansi per transaksi</strong><small>Transaksi yang sama tidak dapat diajukan berulang</small></span>
-            </div>
+          <div>
+            <h2>Verifikasi pengajuan garansi</h2>
+            <p>Periksa keluhan dan bukti kerusakan pelanggan.</p>
           </div>
         </div>
       </section>
-    </div>
-    <div class="notice" style="margin-top:17px">
-      ${window.PJ_CONFIG?.demoMode ? 'Mode demo: akun pelanggan dapat mencoba transaksi contoh #1003. Akun karyawan dapat mencoba klaim contoh #3001.' : 'Daftar riwayat garansi memerlukan endpoint tambahan pada backend.'}
-    </div>
+    ` : ''}
+
+    <section class="panel" style="margin-top:17px">
+      <div class="panel-head">
+        <div>
+          <h2>${customer ? 'Riwayat pengajuan garansi' : 'Daftar pengajuan garansi'}</h2>
+          <p>${customer ? 'Pantau status pengajuan garansi Anda.' : 'Daftar pengajuan dari seluruh pelanggan.'}</p>
+        </div>
+      </div>
+      <div class="panel-body" id="warrantyHistory">
+        <p>Memuat riwayat garansi...</p>
+      </div>
+    </section>
   `;
 
+  // Pengajuan pelanggan
   $('#warrantyRequest')?.addEventListener('submit', async (event) => {
     event.preventDefault();
+
+    const form = event.currentTarget;
     const button = event.submitter;
+    const file = $('#bukti_kerusakan').files[0];
+
+    if (!file) {
+      toast('Foto bukti kerusakan wajib diunggah.', 'error');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      toast('Ukuran foto maksimal 5 MB.', 'error');
+      return;
+    }
+
     button.disabled = true;
 
     try {
-      await api('/garansi', {
-        method: 'POST',
-        body: { transaksiId: Number($('#transaksiId').value) },
+      await apiUpload('/garansi', new FormData(form), 'POST');
+
+      toast('Pengajuan garansi berhasil dikirim.');
+      form.reset();
+      await loadWarrantyHistory();
+    } catch (error) {
+      toast(error.message, 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  await loadWarrantyHistory();
+}
+
+async function loadWarrantyHistory() {
+  const container = $('#warrantyHistory');
+  if (!container) return;
+
+  const employee = currentUser.role === 'karyawan';
+
+  try {
+    const data = await api('/garansi');
+    const rows = Array.isArray(data) ? data : data.data || [];
+
+    if (!rows.length) {
+      container.innerHTML = '<p>Belum ada pengajuan garansi.</p>';
+      return;
+    }
+
+    // Tampilkan kartu pengajuan garansi
+    container.innerHTML = `
+      <div style="
+        display:grid;
+        grid-template-columns:repeat(auto-fit,minmax(280px,1fr));
+        gap:18px;
+      ">
+        ${rows.map(item => {
+          const pending = ['menunggu', 'diproses'].includes(item.status_pengajuan);
+
+          return `
+            <article style="
+              border:1px solid #e5e7eb;
+              border-radius:12px;
+              padding:16px;
+              min-width:0;
+              background:white;
+            ">
+              <div style="
+                display:flex;
+                justify-content:space-between;
+                gap:10px;
+                align-items:center;
+              ">
+                <strong>Garansi #${safe(item.ID_garansi)}</strong>
+
+                <span style="
+                  padding:5px 9px;
+                  border-radius:20px;
+                  font-size:11px;
+                  background:${item.status_pengajuan === 'disetujui' ? '#dcfce7' : item.status_pengajuan === 'ditolak' ? '#fee2e2' : '#fef3c7'};
+                  color:${item.status_pengajuan === 'disetujui' ? '#166534' : item.status_pengajuan === 'ditolak' ? '#991b1b' : '#92400e'};
+                ">
+                  ${safe(item.status_pengajuan || 'menunggu')}
+                </span>
+              </div>
+
+              <p style="font-size:13px;color:#64748b;margin-top:12px">
+                ID Transaksi: ${safe(item.transaksiId)}
+              </p>
+
+              <p style="font-size:13px;line-height:1.6">
+                <strong>Keluhan:</strong><br>
+                ${safe(item.keluhan || '-')}
+              </p>
+
+              <!-- Foto bukti kerusakan -->
+              <div style="margin:12px 0">
+                <strong style="font-size:13px">
+                  Foto bukti kerusakan:
+                </strong>
+
+                <div style="
+                  margin-top:8px;
+                  background:#f1f5f9;
+                  border-radius:10px;
+                  padding:8px;
+                  min-height:100px;
+                  display:flex;
+                  align-items:center;
+                  justify-content:center;
+                ">
+                  <img
+                    id="warranty-proof-${safe(item.ID_garansi)}"
+                    alt="Bukti kerusakan produk"
+                    style="
+                      width:100%;
+                      max-height:230px;
+                      object-fit:contain;
+                      border-radius:8px;
+                      display:none;
+                      cursor:zoom-in;
+                    "
+                  >
+
+                  <span
+                    id="warranty-proof-loading-${safe(item.ID_garansi)}"
+                    style="font-size:12px;color:#64748b"
+                  >
+                    Memuat foto...
+                  </span>
+                </div>
+              </div>
+
+              <p style="font-size:12px;color:#64748b">
+                Masa garansi:
+                ${safe(item.tanggal_mulai || '-')}
+                s/d
+                ${safe(item.tanggal_akhir || '-')}
+              </p>
+
+              <p style="font-size:13px">
+                <strong>Catatan karyawan:</strong><br>
+                ${safe(item.catatan_karyawan || 'Belum ada catatan.')}
+              </p>
+
+              ${employee && pending ? `
+                <div style="
+                  display:flex;
+                  gap:8px;
+                  flex-wrap:wrap;
+                  margin-top:14px;
+                ">
+                  <button class="button button-primary"
+                    data-action="approve-warranty"
+                    data-id="${safe(item.ID_garansi)}">
+                    Setujui
+                  </button>
+
+                  <button class="mini-button danger"
+                    data-action="reject-warranty"
+                    data-id="${safe(item.ID_garansi)}">
+                    Tolak
+                  </button>
+                </div>
+              ` : ''}
+            </article>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    // Memuat semua foto bukti secara bersamaan
+    const imagePromises = rows.map(async item => {
+      const img = document.getElementById(
+        `warranty-proof-${item.ID_garansi}`
+      );
+
+      const loading = document.getElementById(
+        `warranty-proof-loading-${item.ID_garansi}`
+      );
+
+      if (!img || !item.bukti_kerusakan) {
+        if (loading) loading.textContent = 'Foto tidak tersedia.';
+        return;
+      }
+
+      try {
+        const imageUrl = await loadWarrantyImage(item.ID_garansi);
+
+        img.onload = () => {
+          if (loading) loading.style.display = 'none';
+        };
+
+        img.onerror = () => {
+          if (loading) {
+            loading.textContent = 'Foto gagal ditampilkan.';
+          }
+          URL.revokeObjectURL(imageUrl);
+        };
+
+        img.src = imageUrl;
+        img.style.display = 'block';
+
+        img.addEventListener('click', () => {
+          window.open(imageUrl, '_blank');
+        });
+
+      } catch (error) {
+        if (loading) {
+          loading.textContent = 'Foto gagal dimuat.';
+        }
+
+        console.error(
+          `Gagal memuat foto garansi #${item.ID_garansi}:`,
+          error
+        );
+      }
+    });
+
+    await Promise.all(imagePromises);
+
+    // Tombol setujui
+    container.querySelectorAll(
+      '[data-action="approve-warranty"]'
+    ).forEach(button => {
+      button.addEventListener('click', async () => {
+        const id = button.dataset.id;
+        const catatan = prompt('Masukkan catatan persetujuan:');
+
+        if (catatan === null) return;
+
+        button.disabled = true;
+
+        try {
+          await api(`/garansi/${id}/klaim`, {
+            method: 'PATCH',
+            body: {
+              keputusan: 'disetujui',
+              catatan_karyawan: catatan,
+            },
+          });
+
+          toast('Pengajuan berhasil disetujui.');
+          await loadWarrantyHistory();
+
+        } catch (error) {
+          toast(error.message, 'error');
+          button.disabled = false;
+        }
       });
-      toast('Pengajuan garansi berhasil dibuat.');
-      $('#warrantyRequest').reset();
-    } catch (error) {
-      toast(error.message, 'error');
-    } finally {
-      button.disabled = false;
-    }
-  });
+    });
 
-  $('#warrantyClaim')?.addEventListener('submit', async (event) => {
-    event.preventDefault();
-    const button = event.submitter;
-    button.disabled = true;
+    // Tombol tolak
+    container.querySelectorAll(
+      '[data-action="reject-warranty"]'
+    ).forEach(button => {
+      button.addEventListener('click', async () => {
+        const id = button.dataset.id;
+        const alasan = prompt('Masukkan alasan penolakan:');
 
-    try {
-      await api(`/garansi/${Number($('#garansiId').value)}/klaim`, { method: 'PATCH' });
-      toast('Klaim garansi berhasil diproses.');
-      $('#warrantyClaim').reset();
-    } catch (error) {
-      toast(error.message, 'error');
-    } finally {
-      button.disabled = false;
-    }
-  });
+        if (!alasan || !alasan.trim()) {
+          toast('Alasan penolakan wajib diisi.', 'error');
+          return;
+        }
+
+        button.disabled = true;
+
+        try {
+          await api(`/garansi/${id}/klaim`, {
+            method: 'PATCH',
+            body: {
+              keputusan: 'ditolak',
+              catatan_karyawan: alasan.trim(),
+            },
+          });
+
+          toast('Pengajuan berhasil ditolak.');
+          await loadWarrantyHistory();
+
+        } catch (error) {
+          toast(error.message, 'error');
+          button.disabled = false;
+        }
+      });
+    });
+
+  } catch (error) {
+    container.innerHTML = '<p>Riwayat garansi gagal dimuat.</p>';
+    console.error('Gagal memuat riwayat garansi:', error);
+  }
 }
 
 async function renderLaporan() {
@@ -2064,157 +3481,165 @@ async function exportReport(id) {
   toast('File laporan berhasil diunduh.');
 }
 
+
+
+
 pageContent.addEventListener('click', async (event) => {
-  const go = event.target.closest('[data-go]');
-  if (go) {
-    window.location.hash = go.dataset.go;
-    return;
-  }
+    const go = event.target.closest('[data-go]');
 
-  const action = event.target.closest('[data-action]');
-  if (!action) return;
-  const { action: type, id } = action.dataset;
-
-  try {
-    if (type === 'edit-product') {
-      const product = productCache.find((item) => String(item.ID_produk) === String(id));
-      if (product) productDialog(product);
-    }
-
-    if (type === 'delete-product') {
-      const product = productCache.find((item) => String(item.ID_produk) === String(id));
-      if (!product || !window.confirm(`Hapus produk "${product.nama_produk}"? Tindakan ini tidak dapat dibatalkan.`)) {
-        return;
-      }
-      await api(`/produk/${id}`, { method: 'DELETE' });
-      toast('Produk berhasil dihapus.');
-      await showView('produk');
-    }
-
-    if (type === 'add-cart') {
-
-    if (
-        pendingTransactionId &&
-        currentUser.role !== 'pelanggan'
-    ) {
-        toast(
-            `Selesaikan pembayaran transaksi #${pendingTransactionId} terlebih dahulu.`,
-            'error'
-        );
-
+    if (go) {
+        window.location.hash = go.dataset.go;
         return;
     }
 
-    const product = productCache.find(
-        (item) => String(item.ID_produk) === String(id)
-    );
+    const action = event.target.closest('[data-action]');
 
-    if (!product || Number(product.stok) <= 0) return;
+    if (!action) return;
 
-    const existing = cart.find(
-        (item) => item.produkId === Number(id)
-    );
+    const { action: type, id } = action.dataset;
 
-    const quantity = existing?.jumlah || 0;
+    try {
+        // EDIT PRODUK
+        if (type === 'edit-product') {
+            const product = productCache.find(
+                item => String(item.ID_produk) === String(id)
+            );
 
-    if (quantity + 1 > Number(product.stok)) {
+            if (product) productDialog(product);
+            return;
+        }
 
-        toast(
-            `Stok ${product.nama_produk} tidak mencukupi.`,
-            'error'
-        );
+        // HAPUS PRODUK
+        if (type === 'delete-product') {
+            const product = productCache.find(
+                item => String(item.ID_produk) === String(id)
+            );
 
-        return;
+            if (
+                !product ||
+                !window.confirm(
+                    `Hapus produk "${product.nama_produk}"? Tindakan ini tidak dapat dibatalkan.`
+                )
+            ) return;
+
+            await api(`/produk/${id}`, { method: 'DELETE' });
+
+            toast('Produk berhasil dihapus.');
+            await showView('produk');
+            return;
+        }
+
+        // TAMBAH / KURANGI QUANTITY
+        if (type === 'add-cart' || type === 'decrease-cart') {
+            const perubahan = type === 'add-cart' ? 1 : -1;
+
+            await changeCartQuantity(Number(id), perubahan);
+            return;
+        }
+
+        // HAPUS ITEM KERANJANG
+        if (type === 'remove-cart') {
+            const index = cart.findIndex(
+                item => Number(item.produkId) === Number(id)
+            );
+
+            if (index !== -1) {
+                cart.splice(index, 1);
+            }
+
+            if (currentUser.role === 'pelanggan') {
+                renderCustomerCart();
+            } else {
+                renderCart();
+            }
+
+            syncProductQuantityUI(Number(id));
+            return;
+        }
+
+        // HAPUS ITEM PENGADAAN
+        if (type === 'remove-purchase-item') {
+            purchaseItems.splice(Number(action.dataset.index), 1);
+
+            if (!purchaseItems.length) {
+                purchaseItems.push({
+                    produkId: '',
+                    jumlah: 1,
+                    harga_satuan: 0
+                });
+            }
+
+            $('#purchaseItemList').innerHTML = purchaseItems
+                .map((_, index) => purchaseItemRow(index))
+                .join('');
+
+            updatePurchaseTotal();
+            return;
+        }
+
+        // LIHAT TRANSAKSI
+        if (type === 'view-transaction') {
+            const trx = transactionCache.find(
+                item => String(item.ID_transaksi) === String(id)
+            );
+
+            if (!trx) return;
+
+            const amount = Number(
+                trx.Pembayaran?.jumlah_bayar || 0
+            );
+
+            showReceipt(
+                { transaksi: trx },
+                trx,
+                {
+                    pembayaran: trx.Pembayaran,
+                    kembalian: Math.max(
+                        0,
+                        amount - Number(trx.total_harga || 0)
+                    )
+                },
+                trx.ID_transaksi,
+                Number(trx.total_harga || 0),
+                amount
+            );
+
+            return;
+        }
+
+        // PEMBAYARAN PESANAN PELANGGAN
+        if (type === 'pay-customer-order') {
+            const trx = transactionCache.find(
+                item => String(item.ID_transaksi) === String(id)
+            );
+
+            if (!trx) return;
+
+            openCustomerOrderPayment(trx);
+            return;
+        }
+
+        // EXPORT LAPORAN
+        if (type === 'export-report') {
+            await exportReport(id);
+            return;
+        }
+
+    } catch (error) {
+        console.error(error);
+        toast(error.message || 'Terjadi kesalahan.', 'error');
     }
-
-    if (existing) {
-
-        existing.jumlah += 1;
-
-    } else {
-
-        cart.push({
-            produkId: Number(id),
-            nama_produk: product.nama_produk,
-            harga: Number(product.harga),
-            jumlah: 1
-        });
-
-    }
-
-    if (currentUser.role === 'pelanggan') {
-
-        renderCustomerCart();
-
-    } else {
-
-        renderCart();
-
-    }
-
-}
-    
-    if (type === 'remove-cart') {
-
-        cart = cart.filter(
-            (item) => item.produkId !== Number(id)
-        );
-
-        renderCustomerCart();
-
-    }
-
-    if (type === 'remove-purchase-item') {
-      purchaseItems.splice(Number(action.dataset.index), 1);
-      if (!purchaseItems.length) {
-        purchaseItems.push({ produkId: '', jumlah: 1, harga_satuan: 0 });
-      }
-      $('#purchaseItemList').innerHTML = purchaseItems.map((_, index) => purchaseItemRow(index)).join('');
-      updatePurchaseTotal();
-    }
-
-    if (type === 'view-transaction') {
-      const trx = transactionCache.find((item) => String(item.ID_transaksi) === String(id));
-      if (!trx) return;
-      const amount = Number(trx.Pembayaran?.jumlah_bayar || 0);
-      showReceipt(
-        { transaksi: trx },
-        trx,
-        {
-          pembayaran: trx.Pembayaran,
-          kembalian: Math.max(0, amount - Number(trx.total_harga || 0)),
-        },
-        trx.ID_transaksi,
-        Number(trx.total_harga || 0),
-        amount
-      );
-    }
-
-    if (type === 'pay-customer-order') {
-
-    const trx = transactionCache.find(
-        (item) =>
-            String(item.ID_transaksi) === String(id)
-    );
-
-    if (!trx) return;
-
-    openCustomerOrderPayment(trx);
-
-}
-
-    if (type === 'export-report') {
-      await exportReport(id);
-    }
-  } catch (error) {
-    toast(error.message, 'error');
-  }
 });
 
 
-function setupShell() {
-  setUserHeader();
+<<<<<<< HEAD
+=======
 
+>>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
+function setupShell() {
+    setUserHeader();
+
+<<<<<<< HEAD
   // Logout sesuai TC-AUTH-04
   const logoutButton = $('#logoutButton');
 
@@ -2259,13 +3684,76 @@ function setupShell() {
       }
     })
   );
+=======
+    // LOGOUT
+    const logoutButton = $('#logoutButton');
 
-  window.addEventListener('hashchange', () =>
-    showView((window.location.hash || '#dashboard').slice(1))
-  );
+    if (logoutButton) {
+        logoutButton.addEventListener('click', async (event) => {
+            event.preventDefault();
+
+            const confirmLogout = window.confirm(
+                'Apakah Anda yakin ingin keluar dari aplikasi?'
+            );
+
+            // Jika Cancel, jangan lakukan logout
+            if (!confirmLogout) return;
+
+            try {
+                await fetch('/api/auth/logout', {
+                    method: 'POST'
+                });
+            } catch (error) {
+                console.warn('Gagal menghubungi server saat logout:', error);
+            }
+
+            localStorage.removeItem('token');
+            localStorage.removeItem('user');
+
+            window.location.replace('/login.html');
+        });
+    }
+
+    // MENU MOBILE
+    $('#mobileMenuButton').addEventListener('click', () => {
+        $('#sidebar').classList.toggle('open');
+>>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
+
+        let backdrop = $('.mobile-backdrop');
+
+        if (!backdrop) {
+            backdrop = document.createElement('div');
+            backdrop.className = 'mobile-backdrop';
+            document.body.appendChild(backdrop);
+
+            backdrop.addEventListener('click', () => {
+                $('#sidebar').classList.remove('open');
+                backdrop.classList.remove('show');
+            });
+        }
+
+        backdrop.classList.toggle(
+            'show',
+            $('#sidebar').classList.contains('open')
+        );
+    });
+
+    // NAVIGASI
+    $$('.nav-link').forEach((link) =>
+        link.addEventListener('click', () => {
+            if (window.location.hash === link.hash) {
+                showView(link.dataset.view);
+            }
+        })
+    );
+
+    window.addEventListener('hashchange', () =>
+        showView((window.location.hash || '#dashboard').slice(1))
+    );
 }
 
 setupShell();
+
 showView((window.location.hash || '#dashboard').slice(1));
 
 
@@ -2299,28 +3787,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-  // 3. Logika Fitur Logout
-  const logoutButton = document.getElementById('logoutButton');
+}
 
-  if (logoutButton) {
-    logoutButton.addEventListener('click', async (e) => {
-      e.preventDefault();
-      const confirmLogout = confirm('Apakah Anda yakin ingin keluar dari aplikasi?');
-      if (!confirmLogout) return;
-
-      try {
-        // Memanggil endpoint backend untuk menghapus token/cookie
-        await fetch('/api/auth/logout', { method: 'POST' });
-      } catch (error) {
-        console.warn('Gagal terhubung ke server saat logout', error);
-      } finally {
-        // Hapus data pengguna di penyimpanan lokal browser
-        localStorage.removeItem('user');
-        localStorage.removeItem('token');
-
-        // Kembalikan ke halaman login
-        window.location.href = '/login.html';
-      }
-    });
-  }
-});
+);

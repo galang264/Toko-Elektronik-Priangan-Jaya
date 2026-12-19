@@ -1150,6 +1150,16 @@ a {
   font-size: 11px;
 }
 
+.cart-empty svg {
+    width: 42px;
+    height: 42px;
+    max-width: 42px;
+    max-height: 42px;
+    display: block;
+    margin: 0 auto 12px;
+    stroke-width: 1.8;
+}
+
 .cart-line {
   display: flex;
   justify-content: space-between;
