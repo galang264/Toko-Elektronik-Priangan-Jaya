@@ -1,3 +1,4 @@
+
 const {
     sequelize,
     Transaksi,
@@ -10,22 +11,65 @@ const {
 
 const HttpError = require('../utils/HttpError');
 
-// Membuat transaksi
+const METODE_PEMBAYARAN = [
+    'BCA',
+    'BRI',
+    'DANA',
+    'OVO',
+    'QRIS',
+    'COD'
+];
+
+// Membuat transaksi / checkout online
 // items: [{ produkId, jumlah }]
-exports.buat = async ({ karyawanId, pelangganId, items }) => {
+exports.buat = async ({
+    karyawanId,
+    pelangganId,
+    items,
+    nama_penerima,
+    no_hp,
+    alamat_pengiriman,
+    metode_pembayaran
+}) => {
 
     if (!karyawanId && !pelangganId) {
         throw new HttpError('Identitas pembuat transaksi tidak valid', 403);
     }
 
+    // Checkout online hanya berlaku untuk pelanggan
+    // yang membuat pesanan sendiri.
+    const isOnlineCheckout = !karyawanId && Boolean(pelangganId);
+
+    // Validasi data checkout pelanggan.
+    if (isOnlineCheckout) {
+
+        if (!nama_penerima || nama_penerima.trim().length < 3) {
+            throw new HttpError('Nama penerima wajib diisi');
+        }
+
+        if (!no_hp || !/^[0-9+\-\s]{8,20}$/.test(no_hp.trim())) {
+            throw new HttpError('Nomor HP tidak valid');
+        }
+
+        if (!alamat_pengiriman || alamat_pengiriman.trim().length < 10) {
+            throw new HttpError('Alamat pengiriman wajib diisi dengan lengkap');
+        }
+
+        if (!METODE_PEMBAYARAN.includes(metode_pembayaran)) {
+            throw new HttpError('Metode pembayaran tidak valid');
+        }
+    }
+
+    // Validasi keranjang.
     if (!Array.isArray(items) || items.length === 0) {
         throw new HttpError('Keranjang belanja masih kosong');
     }
 
-    // Gabungkan produk yang sama apabila dikirim lebih dari sekali.
+    // Menggabungkan produk yang sama.
     const groupedItems = new Map();
 
     for (const item of items) {
+
         const produkId = Number(item.produkId);
         const jumlah = Number(item.jumlah);
 
@@ -45,8 +89,9 @@ exports.buat = async ({ karyawanId, pelangganId, items }) => {
 
     return sequelize.transaction(async (t) => {
 
-        // Validasi pelanggan jika transaksi dibuat untuk pelanggan tertentu.
+        // Validasi pelanggan jika pelanggan dipilih.
         if (pelangganId) {
+
             const pelanggan = await User.findByPk(pelangganId, {
                 transaction: t
             });
@@ -56,18 +101,31 @@ exports.buat = async ({ karyawanId, pelangganId, items }) => {
             }
         }
 
-        const dataTransaksi = {
+        // Membuat transaksi baru.
+        const trx = await Transaksi.create({
             status: 'pending',
             pelangganId: pelangganId || null,
-            karyawanId: karyawanId || null
-        };
+            karyawanId: karyawanId || null,
 
-        const trx = await Transaksi.create(dataTransaksi, {
+            nama_penerima: isOnlineCheckout
+                ? nama_penerima.trim()
+                : null,
+
+            no_hp: isOnlineCheckout
+                ? no_hp.trim()
+                : null,
+
+            alamat_pengiriman: isOnlineCheckout
+                ? alamat_pengiriman.trim()
+                : null
+
+        }, {
             transaction: t
         });
 
         let total = 0;
 
+        // Memproses produk dan stok.
         for (const [produkId, jumlah] of groupedItems) {
 
             const produk = await Produk.findByPk(produkId, {
@@ -99,7 +157,7 @@ exports.buat = async ({ karyawanId, pelangganId, items }) => {
                 transaction: t
             });
 
-            // Kurangi stok secara otomatis.
+            // Mengurangi stok produk.
             await produk.update({
                 stok: Number(produk.stok) - jumlah
             }, {
@@ -109,18 +167,32 @@ exports.buat = async ({ karyawanId, pelangganId, items }) => {
             total += subtotal;
         }
 
+        // Menyimpan total transaksi.
         await trx.update({
             total_harga: total
         }, {
             transaction: t
         });
 
+        // Menyimpan pilihan pembayaran checkout online.
+        // Nominal 0 berarti belum ada pembayaran yang dikonfirmasi.
+        if (isOnlineCheckout) {
+
+            await Pembayaran.create({
+                transaksiId: trx.ID_transaksi,
+                metode_pembayaran,
+                jumlah_bayar: 0
+            }, {
+                transaction: t
+            });
+        }
+
         return trx;
     });
 };
 
 
-// Menghitung total transaksi
+// Menghitung total transaksi.
 exports.hitungTotal = async (transaksiId, transaction) => {
 
     const total = await DetailTransaksi.sum('subtotal', {
@@ -132,7 +204,7 @@ exports.hitungTotal = async (transaksiId, transaction) => {
 };
 
 
-// Melihat detail transaksi
+// Melihat detail transaksi.
 exports.lihatStatus = async (id, user) => {
 
     const trx = await Transaksi.findByPk(id, {
@@ -151,7 +223,6 @@ exports.lihatStatus = async (id, user) => {
         throw new HttpError('Transaksi tidak ditemukan', 404);
     }
 
-    // Pelanggan hanya dapat melihat transaksi miliknya.
     if (
         user.role === 'pelanggan' &&
         Number(trx.pelangganId) !== Number(user.id)
@@ -163,7 +234,7 @@ exports.lihatStatus = async (id, user) => {
 };
 
 
-// Daftar transaksi
+// Daftar transaksi.
 exports.daftar = (user) => {
 
     return Transaksi.findAll({

@@ -507,7 +507,7 @@ async function renderProduk() {
                         class="button button-primary"
                         id="customerCheckoutButton"
                         disabled>
-                        Buat pesanan
+                        Checkout
                     </button>
                 </div>
             </section>
@@ -710,53 +710,112 @@ function renderCustomerCart() {
 
 
 // Membuat pesanan pelanggan
-async function placeCustomerOrder() {
 
+function placeCustomerOrder() {
     if (!cart.length) return;
 
-    const button = $('#customerCheckoutButton');
+    const total = cart.reduce(
+        (sum, item) => sum + item.jumlah * item.harga,
+        0
+    );
 
-    button.disabled = true;
-    button.textContent = 'Membuat pesanan...';
+    openDialog({
+        title: 'Checkout Pesanan',
+        eyebrow: 'CHECKOUT ONLINE',
+        submitText: 'Konfirmasi Pesanan',
+        fields: `
+            <div class="notice" style="margin-bottom:16px">
+                Total belanja:
+                <strong>${rupiah(total)}</strong>
+            </div>
 
-    try {
+            <div class="field">
+                <label for="nama_penerima">Nama penerima</label>
+                <input
+                    id="nama_penerima"
+                    name="nama_penerima"
+                    required
+                    minlength="3"
+                    placeholder="Nama lengkap penerima">
+            </div>
 
-        const order = await api('/transaksi', {
-            method: 'POST',
+            <div class="field">
+                <label for="no_hp">Nomor HP</label>
+                <input
+                    id="no_hp"
+                    name="no_hp"
+                    type="tel"
+                    required
+                    minlength="8"
+                    maxlength="20"
+                    placeholder="Contoh: 081234567890">
+            </div>
 
-            body: {
-                items: cart.map((item) => ({
-                    produkId: item.produkId,
-                    jumlah: item.jumlah
-                }))
+            <div class="field">
+                <label for="alamat_pengiriman">Alamat lengkap</label>
+                <textarea
+                    id="alamat_pengiriman"
+                    name="alamat_pengiriman"
+                    required
+                    minlength="10"
+                    rows="3"
+                    placeholder="Jalan, nomor rumah, kecamatan, kota, kode pos"></textarea>
+            </div>
+
+            <div class="field">
+                <label for="metode_pembayaran">Metode pembayaran</label>
+                <select
+                    id="metode_pembayaran"
+                    name="metode_pembayaran"
+                    required>
+                    <option value="BCA">BCA</option>
+                    <option value="BRI">BRI</option>
+                    <option value="DANA">DANA</option>
+                    <option value="OVO">OVO</option>
+                    <option value="QRIS">QRIS</option>
+                    <option value="COD">COD (Bayar di tempat)</option>
+                </select>
+            </div>
+
+            <div class="cart-total">
+                <span>Total pembayaran</span>
+                <strong>${rupiah(total)}</strong>
+            </div>
+        `,
+
+        onSubmit: async (data) => {
+            const order = await api('/transaksi', {
+                method: 'POST',
+                body: {
+                    items: cart.map((item) => ({
+                        produkId: item.produkId,
+                        jumlah: item.jumlah
+                    })),
+
+                    nama_penerima: data.nama_penerima.trim(),
+                    no_hp: data.no_hp.trim(),
+                    alamat_pengiriman: data.alamat_pengiriman.trim(),
+                    metode_pembayaran: data.metode_pembayaran
+                }
+            });
+
+            const orderId = order.ID_transaksi || order.id;
+
+            if (!orderId) {
+                throw new Error('ID pesanan tidak ditemukan.');
             }
-        });
 
-        const orderId = order.ID_transaksi || order.id;
+            cart = [];
 
-        if (!orderId) {
-            throw new Error('ID pesanan tidak ditemukan.');
+            toast(
+                `Pesanan #${orderId} berhasil dibuat. Status pembayaran: pending.`
+            );
+
+            await showView('produk');
         }
-
-        cart = [];
-
-        toast(
-            `Pesanan #${orderId} berhasil dibuat. Silakan lakukan pembayaran di toko.`
-        );
-
-        await showView('produk');
-
-    } catch (error) {
-
-        toast(error.message, 'error');
-
-        button.disabled = false;
-
-        button.innerHTML = `Buat pesanan ${icon('arrow')}`;
-
-    }
-
+    });
 }
+
 function productDialog(item = null) {
   const editing = Boolean(item);
 
@@ -1436,7 +1495,15 @@ async function checkout(event) {
   }
 }
 
+
 function openCustomerOrderPayment(trx) {
+
+    const metode = trx.Pembayaran?.metode_pembayaran;
+
+    if (!metode) {
+        toast('Metode pembayaran pesanan tidak ditemukan.', 'error');
+        return;
+    }
 
     openDialog({
 
@@ -1463,32 +1530,38 @@ function openCustomerOrderPayment(trx) {
                 Total pesanan:
                 <strong>${rupiah(trx.total_harga)}</strong>
 
+                <br>
+
+                Metode pembayaran:
+                <strong>${safe(metode)}</strong>
+
+                <br>
+
+                Nama penerima:
+                ${safe(trx.nama_penerima || '-')}
+
+                <br>
+
+                Nomor HP:
+                ${safe(trx.no_hp || '-')}
+
+                <br>
+
+                Alamat pengiriman:
+                ${safe(trx.alamat_pengiriman || '-')}
+
             </div>
 
-            <div class="field">
-
-                <label for="orderPaymentMethod">
-                    Metode pembayaran
-                </label>
-
-                <select
-                    id="orderPaymentMethod"
-                    name="metode_pembayaran"
-                    required>
-
-                    <option value="Tunai">Tunai</option>
-                    <option value="Transfer Bank">Transfer Bank</option>
-                    <option value="QRIS">QRIS</option>
-                    <option value="Debit">Kartu debit</option>
-
-                </select>
-
-            </div>
+            <input
+                type="hidden"
+                name="metode_pembayaran"
+                value="${safe(metode)}"
+            >
 
             <div class="field">
 
                 <label for="orderPaymentAmount">
-                    Jumlah dibayar (Rp)
+                    Jumlah pembayaran diterima (Rp)
                 </label>
 
                 <input
@@ -1498,9 +1571,15 @@ function openCustomerOrderPayment(trx) {
                     min="${Number(trx.total_harga)}"
                     step="1"
                     value="${Number(trx.total_harga)}"
-                    required>
+                    required
+                >
 
             </div>
+
+            <small style="color:#9aa4b3">
+                Untuk COD, isi jumlah pembayaran setelah uang diterima
+                ketika barang diserahkan kepada pelanggan.
+            </small>
 
         `,
 
@@ -1517,7 +1596,6 @@ function openCustomerOrderPayment(trx) {
                 );
             }
 
-            // Proses pembayaran melalui backend.
             const payment = await api('/pembayaran', {
 
                 method: 'POST',
@@ -1530,7 +1608,6 @@ function openCustomerOrderPayment(trx) {
 
             });
 
-            // Buat nota setelah pembayaran berhasil.
             let note = null;
 
             try {
@@ -1555,8 +1632,6 @@ function openCustomerOrderPayment(trx) {
 
             await showView('kasir');
 
-            // Dialog pembayaran ditutup oleh handler dialogForm.
-            // Nota ditampilkan setelah dialog tersebut selesai ditutup.
             window.setTimeout(() => {
 
                 showReceipt(
@@ -1575,6 +1650,7 @@ function openCustomerOrderPayment(trx) {
     });
 
 }
+
 function transactionRows(items) {
   if (!items.length) {
     return '<tr><td colspan="7" class="table-empty">Belum ada transaksi pada filter ini.</td></tr>';
@@ -2135,33 +2211,52 @@ pageContent.addEventListener('click', async (event) => {
   }
 });
 
+
 function setupShell() {
   setUserHeader();
 
-  $('#logoutButton').addEventListener('click', () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
-    window.location.replace('/login.html');
-  });
+  // Logout sesuai TC-AUTH-04
+  const logoutButton = $('#logoutButton');
+
+  if (logoutButton) {
+    logoutButton.addEventListener('click', (event) => {
+      event.preventDefault();
+
+      // Hapus token dan data user dari localStorage
+      localStorage.removeItem('token');
+      localStorage.removeItem('user');
+
+      // Arahkan pengguna kembali ke halaman login
+      window.location.replace('/login.html');
+    });
+  }
 
   $('#mobileMenuButton').addEventListener('click', () => {
     $('#sidebar').classList.toggle('open');
     let backdrop = $('.mobile-backdrop');
+
     if (!backdrop) {
       backdrop = document.createElement('div');
       backdrop.className = 'mobile-backdrop';
       document.body.appendChild(backdrop);
+
       backdrop.addEventListener('click', () => {
         $('#sidebar').classList.remove('open');
         backdrop.classList.remove('show');
       });
     }
-    backdrop.classList.toggle('show', $('#sidebar').classList.contains('open'));
+
+    backdrop.classList.toggle(
+      'show',
+      $('#sidebar').classList.contains('open')
+    );
   });
 
   $$('.nav-link').forEach((link) =>
     link.addEventListener('click', () => {
-      if (window.location.hash === link.hash) showView(link.dataset.view);
+      if (window.location.hash === link.hash) {
+        showView(link.dataset.view);
+      }
     })
   );
 
@@ -2172,6 +2267,7 @@ function setupShell() {
 
 setupShell();
 showView((window.location.hash || '#dashboard').slice(1));
+
 
 document.addEventListener('DOMContentLoaded', () => {
   // 1. Ambil data sesi pengguna (Pastikan sesuai dengan cara Anda menyimpan data saat login)
