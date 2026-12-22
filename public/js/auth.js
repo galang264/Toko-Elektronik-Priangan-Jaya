@@ -34,6 +34,8 @@ function pasangForm(id, handler) {
     event.preventDefault();
 
     const tombol = form.querySelector('button[type="submit"]');
+    if (!tombol) return;
+
     tombol.disabled = true;
 
     const labelAwal = tombol.textContent;
@@ -92,22 +94,39 @@ pasangForm('formLogin', async ({ username, password }) => {
   }, 450);
 });
 
-// LUPA PASSWORD
+// LUPA PASSWORD - KIRIM OTP KE EMAIL
 pasangForm('formLupa', async ({ email }) => {
-  const { message } = await kirim('lupa-password', { email });
+  const { message } = await kirim('lupa-password', {
+    email
+  });
 
   tampilkanPesan(
-    message || 'Jika email terdaftar, tautan reset akan dikirim.',
+    message || 'Kode OTP berhasil dikirim. Silakan periksa email Anda.',
     'sukses'
   );
+
+  // Pindah ke halaman input OTP dan password baru
+  window.setTimeout(() => {
+    window.location.href = '/reset-password.html';
+  }, 1500);
 });
 
-// RESET PASSWORD
-pasangForm('formReset', async ({ passwordBaru }, form) => {
-  const token = new URLSearchParams(window.location.search).get('token');
+// RESET PASSWORD - VERIFIKASI OTP
+pasangForm('formReset', async ({ token, passwordBaru, konfirmasiPassword }, form) => {
 
-  if (!token) {
-    throw new Error('Token tidak ditemukan pada tautan reset.');
+  // Validasi kode OTP
+  if (!/^\d{6}$/.test(token)) {
+    throw new Error('Kode OTP harus terdiri dari 6 digit angka.');
+  }
+
+  // Validasi password
+  if (passwordBaru.length < 6) {
+    throw new Error('Password baru minimal 6 karakter.');
+  }
+
+  // Validasi konfirmasi password
+  if (passwordBaru !== konfirmasiPassword) {
+    throw new Error('Konfirmasi password tidak sesuai.');
   }
 
   const { message } = await kirim('reset-password', {

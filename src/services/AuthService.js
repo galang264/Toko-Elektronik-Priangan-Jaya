@@ -139,7 +139,7 @@ exports.login = async ({ username, password } = {}) => {
 };
 
 // =====================================
-// LUPA PASSWORD
+// LUPA PASSWORD - KIRIM OTP
 // =====================================
 
 exports.lupaPassword = async (email) => {
@@ -160,67 +160,152 @@ exports.lupaPassword = async (email) => {
     throw new HttpError('Email tidak ditemukan', 404);
   }
 
-  const token = crypto.randomBytes(32).toString('hex');
+  // Generate OTP 6 digit
+  const otp = crypto
+    .randomInt(0, 1000000)
+    .toString()
+    .padStart(6, '0');
+
+  // Hash OTP sebelum disimpan
+  const otpHash = crypto
+    .createHash('sha256')
+    .update(otp)
+    .digest('hex');
+
+  // Masa berlaku OTP 5 menit
+  const resetExpire = new Date(
+    Date.now() + 5 * 60 * 1000
+  );
 
   await user.update({
-    resetToken: token,
-    resetExpire: new Date(Date.now() + 60 * 60 * 1000)
+    resetToken: otpHash,
+    resetExpire
   });
 
-  const appUrl = (
-    process.env.APP_URL || 'http://localhost:3000'
-  ).replace(/\/+$/, '');
+  try {
+    await kirimEmail({
+      to: user.email,
 
-  const link = `${appUrl}/reset-password.html?token=${token}`;
+      subject: 'Kode Reset Password - Priangan Jaya',
 
-  await kirimEmail({
-    to: user.email,
+      text:
+        `Halo ${user.nama},\n\n` +
+        `Kode reset password Anda adalah: ${otp}\n\n` +
+        `Kode berlaku selama 5 menit.\n` +
+        `Jangan berikan kode ini kepada siapa pun.`,
 
-    subject: 'Reset Password - Toko Elektronik Priangan Jaya',
+      html: `
+        <div style="
+          font-family:Arial,sans-serif;
+          max-width:500px;
+          margin:auto;
+          padding:25px;
+          color:#1e293b;
+        ">
+          <h2>Reset Password</h2>
 
-    text:
-      `Halo ${user.nama}, buka link berikut untuk mengatur ulang ` +
-      `password (berlaku 1 jam): ${link}`,
+          <p>Halo ${user.nama},</p>
 
-    html: `
-      <p>Halo ${user.nama},</p>
-      <p>
-        Klik link berikut untuk mengatur ulang password.
-        Link berlaku selama 1 jam.
-      </p>
-      <p>
-        <a href="${link}">Reset Password</a>
-      </p>
-    `
-  });
+          <p>
+            Gunakan kode berikut untuk mengatur ulang password akun Anda:
+          </p>
+
+          <div style="
+            background:#eef2ff;
+            padding:20px;
+            text-align:center;
+            border-radius:10px;
+            margin:20px 0;
+          ">
+            <h1 style="
+              color:#3158df;
+              letter-spacing:8px;
+              margin:0;
+              font-size:32px;
+            ">
+              ${otp}
+            </h1>
+          </div>
+
+          <p>
+            Kode ini berlaku selama
+            <strong>5 menit</strong>.
+          </p>
+
+          <p>
+            Jangan berikan kode ini kepada siapa pun.
+          </p>
+
+          <p>
+            Jika Anda tidak meminta reset password,
+            abaikan email ini.
+          </p>
+
+          <p>
+            Salam,<br>
+            <strong>Toko Elektronik Priangan Jaya</strong>
+          </p>
+        </div>
+      `
+    });
+
+  } catch (error) {
+    // Hapus OTP jika email gagal dikirim
+    await user.update({
+      resetToken: null,
+      resetExpire: null
+    });
+
+    console.error('Pengiriman OTP gagal:', error.message);
+
+    throw new HttpError(
+      'Gagal mengirim kode OTP. Silakan coba kembali.',
+      500
+    );
+  }
 
   return {
-    message: 'Link reset password telah dikirim ke email'
+    message: 'Kode reset password telah dikirim ke email.'
   };
 };
 
 // =====================================
-// RESET PASSWORD
+// RESET PASSWORD - VERIFIKASI OTP
 // =====================================
 
 exports.resetPassword = async (token, passwordBaru) => {
+  // Validasi OTP
   if (
     typeof token !== 'string' ||
-    !token.trim()
+    !/^\d{6}$/.test(token)
   ) {
-    throw new HttpError('Token tidak valid', 400);
+    throw new HttpError(
+      'Kode OTP harus terdiri dari 6 angka',
+      400
+    );
   }
 
+  // Validasi password baru
   if (
     typeof passwordBaru !== 'string' ||
     passwordBaru.length < 6
   ) {
-    throw new HttpError('Password minimal 6 karakter', 400);
+    throw new HttpError(
+      'Password minimal 6 karakter',
+      400
+    );
   }
 
+  // Hash OTP yang dimasukkan pengguna
+  const otpHash = crypto
+    .createHash('sha256')
+    .update(token)
+    .digest('hex');
+
+  // Cari pengguna berdasarkan OTP yang belum kedaluwarsa
   const user = await User.findOne({
     where: {
-      resetToken: token,
+      resetToken: otpHash,
       resetExpire: {
         [Op.gt]: new Date()
       }
@@ -228,11 +313,17 @@ exports.resetPassword = async (token, passwordBaru) => {
   });
 
   if (!user) {
-    throw new HttpError('Token tidak valid atau kadaluarsa', 400);
+    throw new HttpError(
+      'Kode OTP salah atau sudah kedaluwarsa',
+      400
+    );
   }
 
+  // Perbarui password
   await user.update({
     password: await bcrypt.hash(passwordBaru, 10),
+
+    // OTP hanya bisa digunakan sekali
     resetToken: null,
     resetExpire: null
   });
