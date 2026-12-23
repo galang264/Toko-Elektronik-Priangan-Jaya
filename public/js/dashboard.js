@@ -94,7 +94,7 @@ const dateText = (value) =>
         month: 'short',
         year: 'numeric',
       })
-    : '—';
+    : '\u2014';
 
 const monthNow = () => {
   const d = new Date();
@@ -232,7 +232,7 @@ function statusBadge(status) {
         ? 'status-danger'
         : 'status-neutral';
 
-  return `<span class="status-pill ${type}">${safe(status || '—')}</span>`;
+  return `<span class="status-pill ${type}">${safe(status || '\u2014')}</span>`;
 }
 
 function setUserHeader() {
@@ -340,7 +340,7 @@ async function renderDashboard() {
     .slice(0, 6);
 
   pageContent.innerHTML = `
-    
+
     ${pageTitle(`Selamat datang, ${safe(currentUser.nama || 'Pengguna')}!`, 'Berikut ringkasan inventaris dan kondisi persediaan toko hari ini.')}
     <div class="stats-grid">
       <article class="stat-card">
@@ -368,7 +368,7 @@ async function renderDashboard() {
       <section class="panel">
         <div class="panel-head">
           <div><h2>Perhatian persediaan</h2><p>Produk dengan jumlah stok terendah</p></div>
-          <button class="text-link" data-go="produk">Lihat semua produk →</button>
+          <button class="text-link" data-go="produk">Lihat semua produk \u2192</button>
         </div>
         <div class="table-wrap">
           <table class="data-table">
@@ -389,7 +389,7 @@ async function renderDashboard() {
                         (item) => `
                           <tr>
                             <td class="product-name">${safe(item.nama_produk)}<span class="product-sub">ID #${safe(item.ID_produk)}</span></td>
-                            <td>${safe(item.kategori || '—')}</td>
+                            <td>${safe(item.kategori || '\u2014')}</td>
                             <td>${rupiah(item.harga)}</td>
                             <td class="stock-cell ${Number(item.stok) <= 5 ? 'stock-low' : 'stock-ok'}">${number(item.stok)}</td>
                             <td>${Number(item.stok) === 0 ? statusBadge('Habis') : Number(item.stok) <= 5 ? statusBadge('Menipis') : statusBadge('Aman')}</td>
@@ -477,15 +477,10 @@ async function renderProduk() {
                         <strong id="customerCartTotal">${rupiah(0)}</strong>
                     </div>
 
-<<<<<<< HEAD
                     <button
                         class="button button-primary"
                         id="customerCheckoutButton"
                         disabled>
-=======
-                    <button class="button button-primary"
-                        id="customerCheckoutButton" disabled>
->>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
                         Checkout
                     </button>
                 </div>
@@ -613,7 +608,7 @@ function renderProductCartControl(item) {
                     data-action="decrease-cart"
                     data-id="${id}"
                     style="font-size:18px">
-                    −
+                    \u2212
                 </button>
 
                 <strong style="min-width:18px;text-align:center">
@@ -1112,7 +1107,7 @@ function openProductDetail(card) {
                                         font-size:21px;
                                         cursor:pointer;
                                         color:#334155;
-                                    ">−</button>
+                                    ">\u2212</button>
 
                                 <strong id="qtyValue" style="
                                     min-width:20px;
@@ -1192,7 +1187,7 @@ function renderCustomerCart() {
                     <strong>${safe(item.nama_produk)}</strong>
 
                     <small>
-                        ${number(item.jumlah)} × ${rupiah(item.harga)}
+                        ${number(item.jumlah)} \u00D7 ${rupiah(item.harga)}
                     </small>
                 </div>
 
@@ -1251,7 +1246,6 @@ function placeCustomerOrder() {
         (sum, item) => sum + item.jumlah * item.harga,
         0
     );
-
     openDialog({
         title: 'Checkout Pesanan',
         eyebrow: 'CHECKOUT ONLINE',
@@ -1263,22 +1257,16 @@ function placeCustomerOrder() {
             </div>
 
             <div class="field">
-<<<<<<< HEAD
                 <label for="nama_penerima">Nama penerima</label>
                 <input
                     id="nama_penerima"
                     name="nama_penerima"
                     required
                     minlength="3"
-=======
-                <label>Nama penerima</label>
-                <input name="nama_penerima" required minlength="3"
->>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
                     placeholder="Nama lengkap penerima">
             </div>
 
             <div class="field">
-<<<<<<< HEAD
                 <label for="no_hp">Nomor HP</label>
                 <input
                     id="no_hp"
@@ -1307,23 +1295,6 @@ function placeCustomerOrder() {
                     id="metode_pembayaran"
                     name="metode_pembayaran"
                     required>
-=======
-                <label>Nomor HP</label>
-                <input name="no_hp" type="tel" required minlength="8"
-                    maxlength="20" placeholder="081234567890">
-            </div>
-
-            <div class="field">
-                <label>Alamat lengkap</label>
-                <textarea name="alamat_pengiriman" required
-                    minlength="10" rows="3"
-                    placeholder="Jalan, nomor rumah, kecamatan, kota"></textarea>
-            </div>
-
-            <div class="field">
-                <label>Metode pembayaran</label>
-                <select name="metode_pembayaran" required>
->>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
                     <option value="BCA">BCA</option>
                     <option value="BRI">BRI</option>
                     <option value="DANA">DANA</option>
@@ -1340,11 +1311,8 @@ function placeCustomerOrder() {
         `,
 
         onSubmit: async (data) => {
-<<<<<<< HEAD
-=======
             const metode = data.metode_pembayaran;
 
->>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
             const order = await api('/transaksi', {
                 method: 'POST',
                 body: {
@@ -1352,18 +1320,10 @@ function placeCustomerOrder() {
                         produkId: item.produkId,
                         jumlah: item.jumlah
                     })),
-<<<<<<< HEAD
-
-                    nama_penerima: data.nama_penerima.trim(),
-                    no_hp: data.no_hp.trim(),
-                    alamat_pengiriman: data.alamat_pengiriman.trim(),
-                    metode_pembayaran: data.metode_pembayaran
-=======
                     nama_penerima: data.nama_penerima.trim(),
                     no_hp: data.no_hp.trim(),
                     alamat_pengiriman: data.alamat_pengiriman.trim(),
                     metode_pembayaran: metode
->>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
                 }
             });
 
@@ -1375,77 +1335,10 @@ function placeCustomerOrder() {
 
             cart = [];
 
-            toast(
-<<<<<<< HEAD
-                `Pesanan #${orderId} berhasil dibuat. Status pembayaran: pending.`
-            );
-
-            await showView('produk');
-        }
-    });
-}
-
-function productDialog(item = null) {
-  const editing = Boolean(item);
-
-  openDialog({
-    title: editing ? 'Ubah produk' : 'Tambah produk baru',
-    eyebrow: 'DATA INVENTARIS',
-    submitText: editing ? 'Simpan perubahan' : 'Tambah produk',
-    fields: `
-      <div class="field">
-        <label for="nama_produk">Nama produk</label>
-        <input id="nama_produk" name="nama_produk" value="${safe(item?.nama_produk || '')}" required maxlength="120" placeholder="Contoh: Televisi LED 32 inci">
-      </div>
-      <div class="form-grid">
-        <div class="field">
-          <label for="kategori">Kategori</label>
-          <input id="kategori" name="kategori" value="${safe(item?.kategori || '')}" placeholder="Contoh: Televisi">
-        </div>
-        <div class="field">
-          <label for="harga">Harga jual (Rp)</label>
-          <input id="harga" name="harga" type="number" min="0" step="1" value="${safe(item?.harga ?? '')}" required>
-        </div>
-      </div>
-      <div class="field">
-        <label for="stok">Jumlah stok</label>
-        <input id="stok" name="stok" type="number" min="0" step="1" value="${safe(item?.stok ?? 0)}" required>
-      </div>
-    `,
-    onSubmit: async (data) => {
-      const body = {
-        nama_produk: data.nama_produk.trim(),
-        kategori: data.kategori.trim() || null,
-        harga: Number(data.harga),
-        stok: Number(data.stok),
-      };
-
-      if (
-        !body.nama_produk ||
-        !Number.isFinite(body.harga) ||
-        body.harga < 0 ||
-        !Number.isInteger(body.stok) ||
-        body.stok < 0
-      ) {
-        throw new Error('Periksa kembali nama, harga, dan stok produk.');
-      }
-
-      await api(editing ? `/produk/${item.ID_produk}` : '/produk', {
-        method: editing ? 'PUT' : 'POST',
-        body,
-      });
-
-      toast(editing ? 'Produk berhasil diperbarui.' : 'Produk berhasil ditambahkan.');
-      await showView('produk');
-    },
-  });
-=======
-                `Pesanan #${orderId} berhasil dibuat. Status: pending.`
-            );
-
+            toast(`Pesanan #${orderId} berhasil dibuat. Status: pending.`);
             await showView('produk');
 
-            // Tampilkan QRIS simulasi setelah dialog checkout ditutup.
+            // Tampilan QRIS ini hanya simulasi, bukan kode pembayaran aktif.
             if (metode === 'QRIS') {
                 window.setTimeout(() => {
                     openDialog({
@@ -1455,10 +1348,7 @@ function productDialog(item = null) {
                         fields: `
                             <div style="text-align:center;padding:10px">
                                 <p>Pesanan #${safe(orderId)}</p>
-
-                                <h2 style="margin:12px 0">
-                                    ${rupiah(total)}
-                                </h2>
+                                <h2 style="margin:12px 0">${rupiah(total)}</h2>
 
                                 <div style="
                                     width:210px;
@@ -1472,41 +1362,26 @@ function productDialog(item = null) {
                                     grid-template-columns:repeat(11,1fr);
                                     gap:3px;
                                 ">
-                                    ${Array.from({length:121}, (_, i) => {
+                                    ${Array.from({ length: 121 }, (_, i) => {
                                         const x = i % 11;
                                         const y = Math.floor(i / 11);
-
                                         const finder =
                                             (x < 3 && y < 3) ||
                                             (x > 7 && y < 3) ||
                                             (x < 3 && y > 7);
-
                                         const dark = finder ||
                                             ((x * 7 + y * 11 + x * y) % 5 < 2);
-
-                                        return `
-                                            <span style="
-                                                background:${dark ? '#111' : '#fff'};
-                                                border-radius:1px;
-                                            "></span>
-                                        `;
+                                        return `<span style="background:${dark ? '#111' : '#fff'};border-radius:1px"></span>`;
                                     }).join('')}
                                 </div>
 
-                                <strong style="color:#d97706">
-                                    QRIS DEMO / SIMULASI
-                                </strong>
-
+                                <strong style="color:#d97706">QRIS DEMO / SIMULASI</strong>
                                 <p style="font-size:13px;color:#999;margin-top:10px">
-                                    Gambar ini bukan kode QR pembayaran aktif
-                                    dan tidak dapat dipindai untuk membayar.
+                                    Gambar ini bukan kode QR pembayaran aktif dan tidak dapat dipindai untuk membayar.
                                 </p>
-
                                 <p style="font-size:13px;margin-top:12px">
-                                    Status pesanan:
-                                    <strong>MENUNGGU PEMBAYARAN</strong>
+                                    Status pesanan: <strong>MENUNGGU PEMBAYARAN</strong>
                                 </p>
-
                                 <p style="font-size:12px;color:#999">
                                     Pembayaran akan dikonfirmasi oleh karyawan.
                                 </p>
@@ -1519,8 +1394,6 @@ function productDialog(item = null) {
         }
     });
 }
-
-
 function productDialog(item = null) {
     const editing = Boolean(item);
 
@@ -1665,7 +1538,6 @@ function productDialog(item = null) {
         preview.src = URL.createObjectURL(file);
         preview.style.display = 'block';
     });
->>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
 }
 
 async function renderSupplier() {
@@ -1696,7 +1568,7 @@ async function renderSupplier() {
                       (supplier) => `
                         <tr>
                           <td class="product-name">${safe(supplier.nama_supplier)}</td>
-                          <td>${safe(supplier.kontak || '—')}</td>
+                          <td>${safe(supplier.kontak || '\u2014')}</td>
                           <td>#${safe(supplier.ID_supplier)}</td>
                         </tr>
                       `
@@ -1814,7 +1686,7 @@ async function renderKaryawan() {
                                                         month: 'long',
                                                         year: 'numeric'
                                                     })
-                                                    : '—'
+                                                    : '\u2014'
                                             }
                                         </td>
                                     </tr>
@@ -1945,7 +1817,7 @@ function purchaseItemRow(index) {
         <label>Harga beli/unit</label>
         <input type="number" min="0" step="1" data-item-field="harga_satuan" value="${safe(item.harga_satuan)}" required>
       </div>
-      <button class="remove-item" type="button" data-action="remove-purchase-item" data-index="${index}" aria-label="Hapus item">×</button>
+      <button class="remove-item" type="button" data-action="remove-purchase-item" data-index="${index}" aria-label="Hapus item">\u00D7</button>
     </div>
   `;
 }
@@ -2034,7 +1906,7 @@ async function renderPengadaan() {
                         <tr>
                           <td>#${safe(order.ID_pengadaan)}</td>
                           <td>${dateText(order.tanggal_pesan)}</td>
-                          <td>${safe(order.Supplier?.nama_supplier || '—')}</td>
+                          <td>${safe(order.Supplier?.nama_supplier || '\u2014')}</td>
                           <td class="product-name">${rupiah(order.total_harga)}</td>
                         </tr>
                       `
@@ -2174,7 +2046,7 @@ function renderCart() {
                                 data-id="${safe(item.produkId)}"
                                 ${pendingTransactionId ? 'disabled' : ''}
                                 style="font-size:17px">
-                                −
+                                \u2212
                             </button>
 
                             <strong style="min-width:20px;text-align:center">
@@ -2270,7 +2142,7 @@ async function renderKasir() {
                       (p) => `
                         <button type="button" class="pick-product" data-action="add-cart" data-id="${safe(p.ID_produk)}">
                           <strong>${safe(p.nama_produk)}</strong>
-                          <span>${safe(p.kategori || 'Umum')} · Stok ${number(p.stok)}</span>
+                          <span>${safe(p.kategori || 'Umum')} \u00B7 Stok ${number(p.stok)}</span>
                           <b>${rupiah(p.harga)}</b>
                         </button>
                       `
@@ -2426,7 +2298,7 @@ async function renderKasir() {
             (p) => `
               <button type="button" class="pick-product" data-action="add-cart" data-id="${safe(p.ID_produk)}">
                 <strong>${safe(p.nama_produk)}</strong>
-                <span>${safe(p.kategori || 'Umum')} · Stok ${number(p.stok)}</span>
+                <span>${safe(p.kategori || 'Umum')} \u00B7 Stok ${number(p.stok)}</span>
                 <b>${rupiah(p.harga)}</b>
               </button>
             `
@@ -2537,7 +2409,7 @@ async function checkout(event) {
           (p) => `
             <button type="button" class="pick-product" data-action="add-cart" data-id="${safe(p.ID_produk)}">
               <strong>${safe(p.nama_produk)}</strong>
-              <span>${safe(p.kategori || 'Umum')} · Stok ${number(p.stok)}</span>
+              <span>${safe(p.kategori || 'Umum')} \u00B7 Stok ${number(p.stok)}</span>
               <b>${rupiah(p.harga)}</b>
             </button>
           `
@@ -2718,7 +2590,7 @@ function transactionRows(items) {
 
   return items
     .map((trx) => {
-      const method = trx.Pembayaran?.metode_pembayaran || '—';
+      const method = trx.Pembayaran?.metode_pembayaran || '\u2014';
       const detailCount = (trx.detail || []).reduce((sum, row) => sum + Number(row.jumlah || 0), 0);
 
       return `
@@ -2934,7 +2806,7 @@ function showReceipt(note, trx, payment, id, total, amount) {
           .map(
             (item) => `
               <tr>
-                <td>${safe(item.name)}<br><small style="color:#98a2b0">${number(item.qty)} × ${rupiah(item.qty ? item.subtotal / item.qty : 0)}</small></td>
+                <td>${safe(item.name)}<br><small style="color:#98a2b0">${number(item.qty)} \u00D7 ${rupiah(item.qty ? item.subtotal / item.qty : 0)}</small></td>
                 <td>${rupiah(item.subtotal)}</td>
               </tr>
             `
@@ -2947,7 +2819,7 @@ function showReceipt(note, trx, payment, id, total, amount) {
       <span>${rupiah(total)}</span>
     </div>
     <div class="receipt-meta">
-      <span>Metode: ${safe(payment?.pembayaran?.metode_pembayaran || $('#metode_pembayaran')?.value || '—')}</span>
+      <span>Metode: ${safe(payment?.pembayaran?.metode_pembayaran || $('#metode_pembayaran')?.value || '\u2014')}</span>
       <span>Dibayar: ${rupiah(paid)}</span>
     </div>
     <div class="receipt-total" style="font-size:12px">
@@ -3405,7 +3277,7 @@ async function renderLaporan() {
                       <div class="report-row">
                         <div>
                           <strong>${r.jenis_laporan === 'penjualan' ? 'Laporan penjualan' : 'Laporan stok'}</strong>
-                          <small>Periode ${safe(r.periode)} · ID #${safe(r.ID_laporan)}</small>
+                          <small>Periode ${safe(r.periode)} \u00B7 ID #${safe(r.ID_laporan)}</small>
                         </div>
                         <button class="button button-soft" data-action="export-report" data-id="${safe(r.ID_laporan)}">Unduh CSV ${icon('arrow')}</button>
                       </div>
@@ -3632,59 +3504,9 @@ pageContent.addEventListener('click', async (event) => {
 });
 
 
-<<<<<<< HEAD
-=======
-
->>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
 function setupShell() {
     setUserHeader();
 
-<<<<<<< HEAD
-  // Logout sesuai TC-AUTH-04
-  const logoutButton = $('#logoutButton');
-
-  if (logoutButton) {
-    logoutButton.addEventListener('click', (event) => {
-      event.preventDefault();
-
-      // Hapus token dan data user dari localStorage
-      localStorage.removeItem('token');
-      localStorage.removeItem('user');
-
-      // Arahkan pengguna kembali ke halaman login
-      window.location.replace('/login.html');
-    });
-  }
-
-  $('#mobileMenuButton').addEventListener('click', () => {
-    $('#sidebar').classList.toggle('open');
-    let backdrop = $('.mobile-backdrop');
-
-    if (!backdrop) {
-      backdrop = document.createElement('div');
-      backdrop.className = 'mobile-backdrop';
-      document.body.appendChild(backdrop);
-
-      backdrop.addEventListener('click', () => {
-        $('#sidebar').classList.remove('open');
-        backdrop.classList.remove('show');
-      });
-    }
-
-    backdrop.classList.toggle(
-      'show',
-      $('#sidebar').classList.contains('open')
-    );
-  });
-
-  $$('.nav-link').forEach((link) =>
-    link.addEventListener('click', () => {
-      if (window.location.hash === link.hash) {
-        showView(link.dataset.view);
-      }
-    })
-  );
-=======
     // LOGOUT
     const logoutButton = $('#logoutButton');
 
@@ -3695,21 +3517,16 @@ function setupShell() {
             const confirmLogout = window.confirm(
                 'Apakah Anda yakin ingin keluar dari aplikasi?'
             );
-
-            // Jika Cancel, jangan lakukan logout
             if (!confirmLogout) return;
 
             try {
-                await fetch('/api/auth/logout', {
-                    method: 'POST'
-                });
+                await fetch('/api/auth/logout', { method: 'POST' });
             } catch (error) {
                 console.warn('Gagal menghubungi server saat logout:', error);
             }
 
             localStorage.removeItem('token');
             localStorage.removeItem('user');
-
             window.location.replace('/login.html');
         });
     }
@@ -3717,7 +3534,6 @@ function setupShell() {
     // MENU MOBILE
     $('#mobileMenuButton').addEventListener('click', () => {
         $('#sidebar').classList.toggle('open');
->>>>>>> ca7dbe3 (Update checkout pelanggan dan metode pembayaran)
 
         let backdrop = $('.mobile-backdrop');
 
