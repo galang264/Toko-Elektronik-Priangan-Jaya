@@ -628,6 +628,76 @@ function renderProductCartControl(item) {
     `;
 }
 
+function renderProductDetailCartControl(produkId, stock, canBuy, soldOut) {
+    if (!canBuy || soldOut) return '';
+
+    const jumlah = getCartQuantity(produkId);
+
+    if (jumlah <= 0) {
+        return `
+            <button type="button" data-action="add"
+                style="
+                    width:100%;
+                    padding:13px;
+                    border:none;
+                    border-radius:10px;
+                    background:#1d4ed8;
+                    color:white;
+                    font-weight:700;
+                    font-size:14px;
+                    cursor:pointer;
+                ">
+                + Tambah ke Keranjang
+            </button>
+        `;
+    }
+
+    return `
+        <div style="
+            display:flex;
+            align-items:center;
+            justify-content:space-between;
+            margin-top:5px;
+        ">
+            <strong style="font-size:14px;color:#334155">
+                Jumlah
+            </strong>
+
+            <div style="
+                display:flex;
+                align-items:center;
+                gap:15px;
+                border:1px solid #e2e8f0;
+                border-radius:9px;
+                padding:5px 10px;
+            ">
+                <button type="button" data-action="minus"
+                    style="
+                        border:none;
+                        background:none;
+                        font-size:21px;
+                        cursor:pointer;
+                        color:#334155;
+                    ">\u2212</button>
+
+                <strong style="
+                    min-width:20px;
+                    text-align:center;
+                ">${jumlah}</strong>
+
+                <button type="button" data-action="plus"
+                    style="
+                        border:none;
+                        background:none;
+                        font-size:21px;
+                        cursor:pointer;
+                        color:#334155;
+                    ">+</button>
+            </div>
+        </div>
+    `;
+}
+
 function syncProductQuantityUI(produkId) {
     const product = productCache.find(
         item => Number(item.ID_produk) === Number(produkId)
@@ -635,6 +705,7 @@ function syncProductQuantityUI(produkId) {
 
     if (!product) return;
 
+    // Update tombol pada kartu produk
     document.querySelectorAll('article[data-id]').forEach(card => {
         if (Number(card.dataset.id) !== Number(produkId)) return;
 
@@ -645,14 +716,23 @@ function syncProductQuantityUI(produkId) {
         }
     });
 
-    const qtyValue = document.querySelector('#qtyValue');
+    // Update kontrol pada popup detail
+    const modal = document.getElementById('productDetailModal');
 
     if (
-        qtyValue &&
-        Number(document.querySelector('#productDetailModal')?.dataset.id)
-            === Number(produkId)
+        modal &&
+        Number(modal.dataset.id) === Number(produkId)
     ) {
-        qtyValue.textContent = getCartQuantity(produkId);
+        const control = modal.querySelector('#productDetailCartControl');
+
+        if (control) {
+            control.innerHTML = renderProductDetailCartControl(
+                produkId,
+                Number(modal.dataset.stock),
+                modal.dataset.canbuy === 'true',
+                modal.dataset.soldout === 'true'
+            );
+        }
     }
 }
 
@@ -941,6 +1021,7 @@ function productCards(items, canManage = true, canBuy = false) {
 }
 
 
+
 function openProductDetail(card) {
     document.getElementById('productDetailModal')?.remove();
 
@@ -957,6 +1038,9 @@ function openProductDetail(card) {
     const modal = document.createElement('div');
     modal.id = 'productDetailModal';
     modal.dataset.id = id;
+    modal.dataset.stock = stock;
+    modal.dataset.canbuy = canBuy;
+    modal.dataset.soldout = soldOut;
 
     modal.style.cssText = `
         position:fixed;
@@ -1081,50 +1165,14 @@ function openProductDetail(card) {
                         ${soldOut ? 'Stok sedang habis' : `Stok tersedia: ${stock} unit`}
                     </div>
 
-                    ${canBuy && !soldOut ? `
-                        <div style="
-                            display:flex;
-                            align-items:center;
-                            justify-content:space-between;
-                            margin-top:5px;
-                        ">
-                            <strong style="font-size:14px;color:#334155">
-                                Jumlah
-                            </strong>
-
-                            <div style="
-                                display:flex;
-                                align-items:center;
-                                gap:15px;
-                                border:1px solid #e2e8f0;
-                                border-radius:9px;
-                                padding:5px 10px;
-                            ">
-                                <button id="qtyMinus" type="button"
-                                    style="
-                                        border:none;
-                                        background:none;
-                                        font-size:21px;
-                                        cursor:pointer;
-                                        color:#334155;
-                                    ">\u2212</button>
-
-                                <strong id="qtyValue" style="
-                                    min-width:20px;
-                                    text-align:center;
-                                ">${getCartQuantity(id)}</strong>
-
-                                <button id="qtyPlus" type="button"
-                                    style="
-                                        border:none;
-                                        background:none;
-                                        font-size:21px;
-                                        cursor:pointer;
-                                        color:#334155;
-                                    ">+</button>
-                            </div>
-                        </div>
-                    ` : ''}
+                    <div id="productDetailCartControl">
+                        ${renderProductDetailCartControl(
+                            id,
+                            stock,
+                            canBuy,
+                            soldOut
+                        )}
+                    </div>
                 </div>
             </div>
         </div>
@@ -1140,20 +1188,24 @@ function openProductDetail(card) {
         if (event.target === modal) closeModal();
     });
 
-    const minus = modal.querySelector('#qtyMinus');
-    const plus = modal.querySelector('#qtyPlus');
+    // Event tombol keranjang popup
+    const cartControl = modal.querySelector('#productDetailCartControl');
 
-    if (minus && plus) {
-        minus.onclick = async () => {
-            await changeCartQuantity(id, -1);
-        };
+    cartControl?.addEventListener('click', async event => {
+        const button = event.target.closest('button[data-action]');
 
-        plus.onclick = async () => {
+        if (!button) return;
+
+        const action = button.dataset.action;
+
+        if (action === 'add' || action === 'plus') {
             await changeCartQuantity(id, 1);
-        };
+        }
 
-        syncProductQuantityUI(id);
-    }
+        if (action === 'minus') {
+            await changeCartQuantity(id, -1);
+        }
+    });
 
     const escapeHandler = event => {
         if (event.key === 'Escape') {
